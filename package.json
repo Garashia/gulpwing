@@ -1,0 +1,12 @@
+{
+  "name":"gulpwing",
+  "version":"1.0.0",
+  "private":true,
+  "type":"module",
+  "scripts":{
+    "build":"esbuild game/main.js --bundle --minify --target=es2020 --legal-comments=none --outfile=gulpwing.js",
+    "test":"node --test test.mjs"
+  },
+  "dependencies":{"three":"0.180.0"},
+  "devDependencies":{"esbuild":"0.28.2"}
+}

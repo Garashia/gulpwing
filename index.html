@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#104cba">
+<title>GULPWING | ガルプウィング</title>
+<meta name="description" content="転がって、飛んで、丸呑み！ 3つの空島をめぐる、ビー玉アクションと空中シューティングのレトロアーケード。">
+<meta property="og:title" content="GULPWING | ガルプウィング">
+<meta property="og:image" content="https://garashia.github.io/gulpwing/assets/skyway.webp">
+<link rel="icon" href="./assets/icon.svg">
+<link rel="preload" href="./assets/skyway.webp" as="image">
+<link rel="stylesheet" href="./style.css">
+</head>
+<body>
+<svg xmlns="http://www.w3.org/2000/svg" style="display:none">
+<symbol id="speaker" viewBox="0 0 24 24"><path d="M2 9H6L11 4V20L6 15H2Z" fill="currentColor"/><path d="M15 8Q19 12 15 16M18 5Q25 12 18 19" stroke="currentColor" stroke-width="2.6" fill="none"/></symbol>
+<symbol id="muted" viewBox="0 0 24 24"><path d="M2 9H6L11 4V20L6 15H2Z" fill="currentColor"/><path d="M15 9l6 6m0-6l-6 6" stroke="currentColor" stroke-width="2.7"/></symbol>
+<symbol id="expand" viewBox="0 0 24 24"><path d="M3 10V4H9M15 4H21V10M21 14V20H15M9 20H3V14" stroke="currentColor" stroke-width="2.7" fill="none"/></symbol>
+<symbol id="shrink" viewBox="0 0 24 24"><path d="M9 3V9H3M21 9H15V3M15 21V15H21M3 15H9V21" stroke="currentColor" stroke-width="2.7" fill="none"/></symbol>
+<symbol id="play" viewBox="0 0 18 18"><path fill="currentColor" d="M3 1H6V3H10V5H13V7H16V11H13V13H10V15H6V17H3Z"/></symbol>
+<symbol id="controller" viewBox="0 0 26 18"><path fill="currentColor" fill-rule="evenodd" d="M4 1H22V3H24V6H25V15H23V17H19L16 14H10L7 17H3V15H1V6H2V3H4ZM6 5V7H4V9H6V11H8V9H10V7H8V5ZM18 5V8H21V5ZM14 8V11H17V8Z"/></symbol>
+<symbol id="cup" viewBox="0 0 18 16"><path fill="#ffab23" d="M3 0h12v1h3v6h-2v2h-3V7h3V3h-2v5h-2v2h-2v3h3v1h1v2H4v-2h1v-1h3v-3H6V8H4V3H2v4h3v2H2V7H0V1h3Z"/><path fill="#ffe947" d="M3 0h12v2h-1v5h-2v2H6V7H4V2H3ZM5 13h8v2H5Z"/><path fill="#ffffc4" d="M5 1h2v5H5Z"/></symbol>
+<symbol id="heart" viewBox="0 0 16 14"><path fill="currentColor" d="M2 0H6V2H10V0H14V2H16V7H14V9H12V11H10V13H9V14H7V13H6V11H4V9H2V7H0V2H2Z"/><path fill="#fff" opacity=".8" d="M2 2H5V4H4V5H2Z"/></symbol>
+</svg>
+<main>
+<canvas id="sea"></canvas><canvas id="playfield" aria-label="GULPWING ゲーム画面"></canvas>
+<div id="shade"></div><div id="flash"></div>
+<section id="title">
+ <div id="art"></div><div id="shine"></div>
+ <div class="record"><svg><use href="#cup"/></svg><div>HI-SCORE <b id="record">000000</b></div></div>
+ <div id="menu">
+   <h1 id="logo" aria-label="GULPWING ガルプウィング"><span>ガルプウィング</span></h1>
+   <button id="start" class="mainBtn"><svg><use href="#play"/></svg>GAME START</button>
+   <button id="how" class="subBtn"><svg><use href="#controller"/></svg>あそびかた</button>
+ </div>
+</section>
+<section id="hud" hidden>
+ <div class="scoreBox plate"><div class="scoreline"><small>SCORE</small><b id="score">000000</b></div><div id="hearts"></div></div>
+ <div class="stage plate"><div><strong id="stageNo"></strong><b id="stageName"></b></div><div class="track"><div id="progress"></div></div></div>
+ <div class="power plate"><div><span class="face"></span><b>GULP</b><strong id="powerText">0%</strong></div><div class="track"><div id="charge"></div></div></div>
+ <div id="alt" class="plate" hidden><b>ALT</b><div id="altTrack"><span id="safe"></span><i></i></div><span id="altValue">3</span></div>
+ <div id="alert" hidden></div>
+ <div id="guide"></div>
+ <div id="notice" role="status"></div>
+ <div id="toast"></div>
+ <div id="marker"><i></i></div>
+ <div id="popups"></div>
+ <div id="touch">
+   <div id="pad"><div id="stick"></div></div>
+   <div class="actions"><button id="bite">GULP</button><button id="jump">JUMP</button></div>
+ </div>
+</section>
+<div id="tools">
+ <button id="audio" aria-label="サウンド切替"><svg><use href="#speaker"/></svg></button>
+ <button id="full" aria-label="全画面切替"><svg><use href="#expand"/></svg></button>
+ <button id="pause" aria-label="ポーズ" hidden><svg viewBox="0 0 24 24"><path fill="currentColor" d="M5 4h5v16H5zM14 4h5v16h-5z"/></svg></button>
+</div>
+<div id="dialog" hidden>
+ <article id="manual" hidden>
+   <h2>あそびかた</h2>
+   <div class="lesson"><span>01</span><div><h3>島を転がり、ゲートをめざす</h3>矢印キー / WASD で移動。↑ は画面の右上へ、→ は右下へ進みます。スペースでジャンプ、Shift でブレーキ。ピンクの床は自動ジャンプ台。</div></div>
+   <div class="lesson"><span>02</span><div><h3>ゴールで飛行機に自動変形！</h3>左右で旋回、上下で高度を調整。金のリングをくぐり、壁や赤いビームをよけよう。スペース長押しで連射。</div></div>
+   <div class="lesson"><span>03</span><div><h3>ゲージ満タンで丸呑み</h3>金のクリスタルやリングを集め、照準が出たら X で敵を1体丸呑み。ハートが1つ回復します。</div></div>
+   <p>タッチ操作は左のスティックと右のボタン。<br>3つの島と3つの空路を渡るとクリア！</p>
+   <button class="mainBtn" id="closeHelp">OK</button>
+ </article>
+ <article id="pauseMenu" hidden><h2>PAUSE</h2>
+ <button class="mainBtn" id="resume">つづける</button>
+ <button class="subBtn" id="info">あそびかた</button>
+ <button class="subBtn home">タイトルへ</button></article>
+ <article id="result" hidden><h2>ALL CLEAR!</h2><h3>3つの島をめぐって、ただいま！</h3><div id="total"></div><div id="details"></div>
+ <button class="mainBtn" id="again">もう一度あそぶ</button><button class="subBtn home">タイトルへ</button></article>
+ <article id="error" hidden><h2>WebGL 2</h2><p>描画を開始できませんでした。WebGL 2 が利用できるブラウザで開いてください。</p><button class="mainBtn" id="reload">再読み込み</button></article>
+</div>
+</main>
+<script src="./gulpwing.js" defer></script>
+</body>
+</html>
