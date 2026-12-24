@@ -30,7 +30,7 @@ export class Run{
     this.check={x:0,s:0,h:0}
     this.local=this.shotTimer=this.cool=this.hopBuffer=this.coyote=this.inv=this.speedPad=this.toss=this.shake=this.squash=this.progress=0
     this.air=+flying
-    this.bite=null;this.target=null;this.gulp=0;this.bullets=[]
+    this.clearBite();this.target=null;this.bullets=[]
     this.phase='play'
     this.hp=min(4,this.hp+1)
     this.signal('load')
@@ -48,12 +48,22 @@ export class Run{
       }
     }
   }
+  clearBite(){
+    const e=this.bite
+    if(e){
+      e.caught=false;e.swirl=0
+      e.startRotation=e.aim=null
+    }
+    this.bite=null;this.biteTime=this.gulp=0
+  }
   hit(fall=false){
     if(!fall && (this.inv>0||this.bite))return
     this.fx(fall?'fall':'hurt');this.shake=.32
     this.hp--;this.inv=1.8;this.sparks(0xff4937)
     if(this.hp===0||fall){
       const out=this.hp===0
+      // Charge was spent on capture. Release the foe before the first reset frame.
+      this.clearBite();this.target=null
       this.phase='reset';this.local=0;this.resets++
       if(out){this.hp=4;this.score=max(0,this.score-800)}
       this.signal('toast',out?'再出発！  −800 PTS':'チェックポイントへ')
@@ -246,7 +256,7 @@ export class Run{
           this.bite.startRotation=this.orientation.clone()
           this.bite.aim=new Quaternion().setFromAxisAngle(up,yaw-START_YAW)
         }
-        this.charge=this.gulp=0;this.biteTime=0;this.fx('chomp')
+        this.charge=0;this.fx('chomp')
       }
     }else if(input.bite&&!this.bite)this.signal('toast','金色のアイテムを集めよう')
     if(this.bite){
@@ -257,7 +267,7 @@ export class Run{
       this.gulp=smooth(t/.24)*(1-smooth((t-.72)/.27))
       e.swirl=smooth((t-.14)/.68)
       if(t>=1){
-        e.gone=true;this.bite=null;this.gulp=0
+        e.gone=true;this.clearBite()
         this.inv=max(.85,this.inv);this.fx('gulp');this.shake=.12;this.hp=min(4,this.hp+1)
         this.eaten++;this.add(750);this.sparks(0xffdf43);this.squash=.36
         this.signal('toast','まるのみ！　+750')

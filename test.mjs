@@ -100,6 +100,83 @@ test('Falling after a checkpoint restores position and keeps collected gems gone
   assert.equal(run.score, score)
 })
 
+function reachCheckpointWithCharge(run) {
+  const drive = pilot(false)
+  for (let i=0; i<960 && !run.check.active; i++) run.step(1/120, {...drive(run), bite:false})
+  assert.equal(run.check, run.level.checks[0])
+  assert.equal(run.charge, 100)
+}
+
+test('Falling mid-bite releases the enemy and cannot finish the bite at the checkpoint', () => {
+  const sounds = []
+  const run = new Run((event, value) => { if (event==='audio') sounds.push(value) })
+  const idle = {x:0,y:0}
+  reachCheckpointWithCharge(run)
+  // Roll off the south edge, then steer back into range while falling.
+  for (let i=0; i<240 && run.p.y>0; i++) run.step(1/120, {x:0,y:run.p.on?-1:1})
+  const {target, hp, score, check} = run
+  run.step(1/120, {x:0,y:1,bite:true})
+  assert.ok(target && run.bite===target && target.caught)
+  assert.equal(run.charge, 0)
+  for (let i=1; i<24; i++) run.step(1/120, idle)
+  assert.ok(run.gulp>0 && target.swirl>0 && run.angularVelocity.length()>0)
+  for (let i=0; i<120 && run.phase==='play'; i++) run.step(1/120, idle)
+  assert.equal(run.phase, 'reset')
+  assert.equal(run.bite, null)
+  assert.equal(run.target, null)
+  assert.equal(run.biteTime, 0)
+  assert.equal(run.gulp, 0)
+  assert.ok(!target.caught && !target.gone && !target.startRotation && !target.aim)
+  assert.equal(target.swirl, 0)
+
+  for (let i=0; i<120 && run.phase==='reset'; i++) run.step(1/120, idle)
+  assert.equal(run.phase, 'play')
+  assert.equal(run.p.x, check.x)
+  assert.equal(run.p.s, check.s)
+  const upright = new Quaternion()
+  for (let i=0; i<120; i++) {
+    assert.ok(run.orientation.angleTo(upright) < 1e-6)
+    assert.equal(run.angularVelocity.length(), 0)
+    run.step(1/120, idle)
+  }
+  assert.equal(run.hp, hp-1)
+  assert.equal(run.score, score)
+  assert.equal(run.charge, 0)
+  assert.equal(run.eaten, 0)
+  assert.ok(!sounds.includes('gulp'))
+  assert.equal(run.target, target)
+
+  run.fill(100)
+  run.step(1/120, {...idle, bite:true})
+  assert.equal(run.bite, target)
+  for (let i=0; i<120; i++) run.step(1/120, idle)
+  assert.ok(target.gone)
+  assert.equal(run.eaten, 1)
+  assert.equal(run.hp, hp)
+  assert.equal(run.score, score+750)
+})
+
+test('Losing the last heart mid-bite keeps new charge and applies the restart penalty once', () => {
+  const run = new Run(() => {})
+  reachCheckpointWithCharge(run)
+  for (let i=0; i<120 && run.p.x<run.check.x-1; i++) run.step(1/120, {x:1,y:0})
+  run.hp = 1
+  run.step(1/120, {x:0,y:1,bite:true})
+  // Collect the next crystal before forcing the fall.
+  for (let i=0; i<120 && !run.charge; i++) run.step(1/120, {x:0,y:1})
+  const {score, bite} = run
+  assert.ok(bite && score>800)
+  assert.equal(run.charge, 20)
+  run.hit(true)
+  for (let i=0; i<240; i++) run.step(1/120, {x:0,y:0})
+  assert.equal(run.phase, 'play')
+  assert.equal(run.hp, 4)
+  assert.equal(run.score, score-800)
+  assert.equal(run.charge, 20)
+  assert.equal(run.eaten, 0)
+  assert.ok(!bite.gone && !bite.caught)
+})
+
 test('An early bite cannot consume an enemy or spend partial charge', () => {
   const run = new Run(() => {})
   const forward = {x:0, y:1}
