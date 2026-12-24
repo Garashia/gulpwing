@@ -66,7 +66,7 @@
 
 ## 実行と開発
 
-WebGL 2 対応ブラウザ向けです。配信用の `index.html`、`style.css`、`gulpwing.js` と `assets/` を同じ構成で配置します。ライブラリ、画像、フォントを同梱し、BGMと効果音は Web Audio API で合成します。
+Three.js の描画には WebGL 2 を使い、利用できない場合は同じ立体モデルを CPU と Canvas 2D で描画します。CPU 描画では解像度と光の表現を抑え、端末によっては動作が遅くなります。配信用の `index.html`、`style.css`、`gulpwing.js` と `assets/` を同じ構成で配置します。ライブラリ、画像、フォントを同梱し、BGMと効果音は Web Audio API で合成します。
 
 ソースは `game/` にあります。Node.js 22.7 以降を使用し、次の順でテストと再ビルドができます。
 

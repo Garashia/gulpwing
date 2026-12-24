@@ -215,9 +215,9 @@ export function scenery(root,world,flying,L){
     for(let i=-2;i<=2;i++){
       const d=(abs(i)===2?2.9:abs(i)===1?4.15:4.75)*size,H=(i%2?2.5:2.1)*size
       b.box(P[4],x,h-H*.65-.35,s+i*size,d*.88,H*1.26,size*.9)
-      b.box(P[3],x,h-H*.53,s+i*size,d*.95,H,size)
+      b.box(P[3],x,h-H*.53,s+i*size,d*.95,H,size*.989)
       b.box(0xffd497,x,h-.39,s+i*size,d,.46,size)
-      b.box(P[7],x,h-.24,s+i*size,d,.32,size)
+      b.box(P[7],x,h-.24,s+i*size,d,.32,size*1.012)
       b.box(P[6],x,h-.055,s+i*size,d*.99,.11,size)
     }
     add(type,x-.36*size,h,s+.3*size,size)

@@ -1,4 +1,5 @@
 import * as T from 'three'
+import {SoftwareRenderer} from './software.js'
 import {scenery} from './scenery.js'
 import {hero,foe} from './actors.js'
 import {sky} from './sky.js'
@@ -30,7 +31,8 @@ export class View{
   constructor(){
     this.bg=sky(document.querySelector('#sea'))
     this.canvas=document.querySelector('#playfield')
-    this.renderer=new T.WebGLRenderer({canvas:this.canvas,alpha:true,antialias:false,powerPreference:'high-performance'})
+    const gl=this.canvas.getContext('webgl2',{alpha:true,antialias:false,powerPreference:'high-performance'})
+    this.renderer=gl ? new T.WebGLRenderer({canvas:this.canvas,context:gl,alpha:true}) : new SoftwareRenderer(this.canvas)
     this.camera=new T.OrthographicCamera(-10,10,6,-6,.1,155)
     this.scene=new T.Scene()
     this.subject=hero()
