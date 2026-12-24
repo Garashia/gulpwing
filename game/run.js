@@ -1,4 +1,8 @@
 import {island,airway,clamp,courses} from './levels.js'
+import {Quaternion,Vector3} from 'three'
+export const RADIUS=.55
+export const START_YAW=.524
+const up=new Vector3(0,1,0)
 const {abs,hypot,sin,cos,max,min,PI}=Math
 const smooth=t=>clamp(t)**2*(3-2*clamp(t))
 const distance=(a,b)=>hypot(a.x-b.x,a.s-b.s,a.y-b.y)
@@ -8,6 +12,11 @@ export class Run{
     this.emit=emit
     this.time=this.score=this.eaten=this.collected=this.resets=this.charge=this.runTime=0
     this.hp=4
+    this.orientation=new Quaternion()
+    this.angularVelocity=new Vector3()
+    this.normal=new Vector3()
+    this.distance=new Vector3()
+    this.spinStep=new Quaternion()
     this.load(0,false)
   }
   load(world,flying){
@@ -15,7 +24,9 @@ export class Run{
     this.flying=flying
     this.level=flying?airway(world):island(world)
     this.level.enemies.forEach(e=>{e.ox=e.x;e.os=e.s;e.oy=e.y})
-    this.p={x:0,s:0,y:flying?3:.55,vx:0,vs:0,vy:0,on:!flying}
+    this.orientation.identity()
+    this.angularVelocity.set(0,0,0)
+    this.p={x:0,s:0,y:flying?3:RADIUS,vx:0,vs:0,vy:0,on:!flying}
     this.check={x:0,s:0,h:0}
     this.local=this.shotTimer=this.cool=this.hopBuffer=this.coyote=this.inv=this.speedPad=this.toss=this.shake=this.squash=this.progress=0
     this.air=+flying
@@ -60,6 +71,8 @@ export class Run{
         const c=this.check
         if(this.flying)for(const wall of L.walls)if(wall.s>c.s)wall.hit=false
         Object.assign(p,{x:c.x,s:c.s,y:this.flying?3:c.h+1.65,vx:0,vs:0,vy:0,on:false})
+        this.orientation.identity()
+        this.angularVelocity.set(0,0,0)
         this.phase='play';this.inv=2.25;this.toss=this.speedPad=this.coyote=0
         this.signal('spawn')
       }
@@ -111,6 +124,23 @@ export class Run{
       this.signal('banner','ISLAND 0'+(this.world+1)+'  CLEAR!')
     }
   }
+  spin(dx,dy,ds,grounded,dt){
+    // With +s along -Z, y = slope*s gives the floor normal (0,1,slope).
+    // Use actual travel after rail collisions, in the fixed physics step.
+    const omega=this.angularVelocity
+    if(grounded){
+      const {x,s}=this.p
+      const slope=abs(ds)>1e-8?dy/ds:this.level.cell(x,s).slope
+      const normal=this.normal.set(0,1,slope).normalize()
+      omega.crossVectors(normal,this.distance.set(dx,dy,-ds)).multiplyScalar(1/(RADIUS*dt))
+    }
+    // With no contact torque in a jump, retain the launch angular velocity.
+    const speed=omega.length()
+    if(speed>1e-9){
+      const axis=this.normal.copy(omega).multiplyScalar(1/speed)
+      this.orientation.premultiply(this.spinStep.setFromAxisAngle(axis,speed*dt)).normalize()
+    }
+  }
   roll(dt,input){
     const p=this.p,L=this.level
     if(p.on)this.coyote=.115
@@ -122,7 +152,7 @@ export class Run{
     const response=this.toss?.36:!p.on?2.9:brake?18:hypot(x,y)>.09?5:5.9
     p.vx=ease(p.vx,x*speed,response,dt);p.vs=ease(p.vs,y*speed,response,dt)
     if(p.on)p.vs-=(L.cell(p.x,p.s)?.slope||0)*19*dt
-    const oldY=p.y
+    const oldX=p.x,oldY=p.y,oldS=p.s,wasOn=p.on
     p.x+=dt*p.vx;p.s+=dt*p.vs
     for(const rail of L.rails){
       const a=(p.x-rail.x)*rail.dx+(p.s-rail.s)*rail.ds
@@ -133,12 +163,13 @@ export class Run{
       if(v>0){p.vx-=rail.dx*v*1.24;p.vs-=rail.ds*v*1.24}
       if(v>3.3){this.fx('bump');this.squash=.17;this.sparks(0xffffff)}
     }
-    const floor=L.floor(p.x,p.s), h=floor+.55
+    const floor=L.floor(p.x,p.s), h=floor+RADIUS
     p.vy-=24*dt;p.y+=dt*p.vy
     if(floor!==-99&&((p.on&&abs(h-oldY)<.35)||(p.y<=h&&oldY>=h-.22&&p.vy<0))){
       if(p.vy<-4.2){this.squash=.32;this.fx('land');this.sparks(0xffffed)}
       p.y=h;p.on=true;p.vy=0
     }else p.on=false
+    this.spin(p.x-oldX,p.y-oldY,p.s-oldS,wasOn&&p.on,dt)
     if(p.y<-5.1){this.hit(true);return}
     if(p.on){
       for(const q of L.pads){
@@ -210,12 +241,19 @@ export class Run{
       if(!this.target)this.signal('toast','近くに敵がいない！')
       else{
         this.bite=this.target;this.bite.caught=true;this.target=null
+        if(!this.flying){
+          const yaw=Math.atan2(this.bite.x-p.x,p.s-this.bite.s)
+          this.bite.startRotation=this.orientation.clone()
+          this.bite.aim=new Quaternion().setFromAxisAngle(up,yaw-START_YAW)
+        }
         this.charge=this.gulp=0;this.biteTime=0;this.fx('chomp')
       }
     }else if(input.bite&&!this.bite)this.signal('toast','金色のアイテムを集めよう')
     if(this.bite){
       this.biteTime+=dt
       const t=this.biteTime/.55,e=this.bite
+      // Briefly turn into the catch, then roll on from that pose as the jaw closes.
+      if(!this.flying&&t<.72)this.orientation.copy(e.startRotation).slerp(e.aim,smooth(t/.24))
       this.gulp=smooth(t/.24)*(1-smooth((t-.72)/.27))
       e.swirl=smooth((t-.14)/.68)
       if(t>=1){

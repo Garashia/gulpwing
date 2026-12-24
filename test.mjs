@@ -1,6 +1,8 @@
 // Run with node --test test.mjs (Node.js 22.7+). No renderer or test-only physics.
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
+import {Quaternion, Vector3} from 'three'
+import {hero} from './game/actors.js'
 import {Run} from './game/run.js'
 import {courses} from './game/levels.js'
 
@@ -116,4 +118,97 @@ test('An early bite cannot consume an enemy or spend partial charge', () => {
   for (let i=0; i<40; i++) run.step(1/60, forward)
   assert.ok(target.gone)
   assert.equal(run.eaten, 1)
+})
+
+// Check the physical rotation itself, independently of the camera and renderer.
+// Three.js uses -Z for north. A northward roll turns about -X, east about -Z.
+const radius = .55
+function checkTurn(actual, axis, angle) {
+  const expected = new Quaternion().setFromAxisAngle(axis, angle)
+  assert.ok(Math.abs(actual.length()-1) < 1e-6, 'rotation must stay normalized')
+  assert.ok(actual.angleTo(expected) < 1e-5, 'unexpected roll about '+axis.toArray()+' by '+angle+' radians')
+}
+
+test('Ground rotation follows signed travel and reverses at any step rate', () => {
+  for (const hz of [30,60,120]) {
+    const run = new Run(() => {})
+    for (let i=0; i<hz; i++) run.step(1/hz, {x:0,y:0})
+    checkTurn(run.orientation, new Vector3(1,0,0), 0)
+    for (const x of [1,-1]) {
+      for (let i=0; i<hz*.3; i++) run.step(1/hz, {x,y:0})
+      checkTurn(run.orientation, new Vector3(0,0,-1), run.p.x/radius)
+    }
+    assert.ok(run.p.vx < 0)
+  }
+})
+
+test('Steering changes the roll axis in world space even after a turn', () => {
+  const run = new Run(() => {})
+  for (let i=0; i<36; i++) run.step(1/120, {x:0,y:1})
+  checkTurn(run.orientation, new Vector3(-1,0,0), run.p.s/radius)
+  for (let i=0; i<30; i++) {
+    const {x,s} = run.p
+    const inverse = run.orientation.clone().invert()
+    run.step(1/120, {x:1,y:0})
+    const dx=run.p.x-x, ds=run.p.s-s
+    const delta = run.orientation.clone().multiply(inverse)
+    checkTurn(delta, new Vector3(-ds,0,-dx).normalize(), Math.hypot(dx,ds)/radius)
+  }
+})
+
+test('Rolling uphill counts the distance along the ramp', () => {
+  const run = new Run(() => {})
+  const forward = {x:0,y:1}
+  for (let i=0; i<180 && run.p.s<5; i++) run.step(1/120,forward)
+  const {y,s} = run.p
+  const inverse = run.orientation.clone().invert()
+  for (let i=0; i<120 && run.p.s<7; i++) run.step(1/120,forward)
+  assert.ok(run.p.on && run.p.y>y)
+  const arc = Math.hypot(run.p.s-s,run.p.y-y)
+  checkTurn(run.orientation.clone().multiply(inverse),new Vector3(-1,0,0),arc/radius)
+})
+
+test('Spin carries into a jump and settles after a fall and respawn', () => {
+  const run = new Run(() => {})
+  for (let i=0; i<30; i++) run.step(1/120, {x:1,y:0})
+  run.step(1/120, {x:1,y:0,hop:true})
+  const takeoff = run.orientation.clone()
+  for (let i=0; i<12; i++) run.step(1/120, {x:0,y:0})
+  assert.ok(!run.p.on && run.orientation.angleTo(takeoff)>.05)
+  for (let i=0; i<360 && run.phase==='play'; i++) run.step(1/120, {x:1,y:0})
+  assert.equal(run.phase,'reset')
+  for (let i=0; i<120 && run.phase==='reset'; i++) run.step(1/120, {})
+  const spawn = run.orientation.clone()
+  for (let i=0; i<180; i++) run.step(1/120, {x:0,y:0})
+  assert.ok(run.p.on && run.orientation.angleTo(spawn)<1e-5)
+})
+
+test('Pushing against a rail does not rotate the ball in place', () => {
+  let collisions = 0
+  const run = new Run((event,fx) => {
+    if (event==='audio' && fx==='bump') collisions++
+  })
+  for (let i=0; i<120; i++) run.step(1/120,{x:0,y:-1})
+  assert.ok(collisions>0 && run.p.on)
+  checkTurn(run.orientation, new Vector3(-1,0,0), run.p.s/radius)
+})
+
+test('The whole visible marble rotates, stays put at rest and straightens for flight', () => {
+  const {root,animate}=hero()
+  const ball=root.getObjectByName('marble')
+  const pose=()=>{ root.updateMatrixWorld();return ball.getWorldQuaternion(new Quaternion()) }
+  const initial=pose()
+  const rotation=new Quaternion().setFromAxisAngle(new Vector3(-1,0,0),Math.PI/2)
+  animate({time:.7,dt:.017,orientation:rotation})
+  const rolled=pose()
+  assert.ok(rolled.angleTo(rotation.clone().multiply(initial))<1e-6)
+  for(const part of ['eyes','flight glasses','rolling trim','ear -1','ear 1']){
+    assert.equal(ball.getObjectByName(part).parent,ball)
+  }
+  animate({time:5,dt:.017,orientation:rotation})
+  assert.ok(pose().angleTo(rolled)<1e-6)
+  animate({time:7,dt:.017,orientation:rotation,air:1})
+  const pilot=pose()
+  animate({time:7,dt:.017,orientation:new Quaternion(),air:1})
+  assert.ok(pose().angleTo(pilot)<1e-6)
 })

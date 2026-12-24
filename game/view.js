@@ -4,6 +4,7 @@ import {scenery} from './scenery.js'
 import {hero,foe} from './actors.js'
 import {sky} from './sky.js'
 import {clamp} from './levels.js'
+import {RADIUS} from './run.js'
 const {max,min,abs,sin,cos,sqrt,PI,exp,hypot}=Math
 const tint=hex=>new T.MeshBasicMaterial({color:hex})
 const circle=new T.CircleGeometry(1,24).rotateX(-PI/2)
@@ -118,7 +119,7 @@ export class View{
     if(this.w!==innerWidth||this.h!==innerHeight)this.size()
     const {camera:cam,aspect:a}=this
     const {level:L,p,world,flying,time:t,air,phase,local}=run
-    let y=flying?1.85:p.on?p.y-.55:clamp(p.y-1,this.y-.5,this.y+.7)
+    let y=flying?1.85:p.on?p.y-RADIUS:clamp(p.y-1,this.y-.5,this.y+.7)
     if(phase==='reset')y=this.y
     const dx=1-exp(-dt*9),dz=1-exp(-dt*11)
     const x=p.x+(flying?-p.x*.76:p.vx*.16)
@@ -162,16 +163,16 @@ export class View{
       root.visible=shadow.visible=!e.gone&&abs(e.s-this.s)<(flying?30:24)
       if(!root.visible)continue
       const f=e.swirl||0
-      root.position.set(e.x+(p.x-e.x)*f+sin(f*PI*2)*.39,e.y+(p.y-e.y)*f+1.34*sin(f*PI),-e.s-(p.s-e.s)*f)
+      root.position.set(e.x+(p.x-e.x)*f+sin(f*PI*2)*.39,e.y+(p.y-e.y)*f+1.34*sin(f*PI)+(flying?0:.79*f*run.gulp),-e.s-(p.s-e.s)*f)
       root.scale.setScalar(max(.01,1-f**2))
       root.rotation.z=f*PI*2
       actor.animate(t+e.phase*.17)
       this.shade(shadow,e.x,e.s,flying?0:L.floor(e.x,e.s),.41*(1-f),L.cell?.(e.x,e.s)?.slope)
     }
     const root=this.subject.root
-    root.visible=phase!=='reset'&&(!run.inv||Math.floor(t*13)%3!==0)
+    root.visible=phase!=='reset'&&(!run.inv||run.gulp>0||Math.floor(t*13)%3!==0)
     const speed=min(1,hypot(p.vx,p.vs)/7)
-    this.subject.animate({time:t,dt,air,vx:p.vx,vy:p.vy,vz:-p.vs,speed,gulp:run.gulp})
+    this.subject.animate({time:t,dt,air,vx:p.vx,vy:p.vy,speed,gulp:run.gulp,orientation:run.orientation})
     const land=run.squash*.89*cos((.32-run.squash)*22)
     let squash=1-land+sin(t*4)*.02*(1-speed)+(flying?0:clamp(p.vy*.02,-.09,.19))
     if(phase==='launch')squash-=.31*sin(clamp(local/.31)*PI)

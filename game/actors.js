@@ -2,6 +2,7 @@
 // All pieces of a moving part share a draw call. Baking the palette into
 // vertices preserves the same bright arcade silhouettes at dusk and noon.
 import * as T from 'three';
+import {RADIUS,START_YAW} from './run.js';
 
 const pi = Math.PI, tau = 2 * pi;
 const { cos, sin, max, min, abs } = Math;
@@ -31,9 +32,8 @@ function batch(parent, id, build) {
         const d = normal.dot(light);
         const k = d<-.48 ? .47 : d<-.09 ? .65 : d<.26 ? .82 : d<.63 ? .98 : 1.08;
         const g = gloss * max(0, (normal.dot(gleam) - .86) * 7) ** 2;
-        const rim = hex===0xffd21a ? max(0,.18-normal.y) : 0;
         // Warm highlights, blue bounce under the shapes.
-        colors.push(min(1,base.r*(k*.81+.19)+g), min(1,base.g*k*(1-.66*rim)+g),
+        colors.push(min(1,base.r*(k*.81+.19)+g), min(1,base.g*k+g),
                     min(1,base.b*(k*.65+.35)+g+(1-k)*.027));
       }
       const index=geo.index;
@@ -61,6 +61,7 @@ function batch(parent, id, build) {
     molds.set(id,data);
   }
   const mesh = new T.Mesh(molds.get(id),material);
+  mesh.name=id;
   parent.add(mesh);
   return mesh;
 }
@@ -70,10 +71,22 @@ function group(parent) {
 const soften = (x,a,b) => T.MathUtils.smoothstep(x,a,b);
 const spring = x => 1 - (1-x)**2*cos(5.4*x);
 
+// Keep light and gloss fixed in the scene while the sphere rotates under them.
+const marbleGeometry=new T.SphereGeometry(RADIUS,32,22);
+const marblePaint=new T.MeshPhongMaterial({color:0xffcf13,emissive:0x853200,specular:0xfff0b4,shininess:30});
 function pilot(parent) {
   const head=group(parent);
-  batch(head,'shell',({egg,box,pin})=>{
-    egg(0xffd21a,[0,0,0],[.55,.55,.55],[],32,.35);
+  head.name='marble';
+  head.add(new T.Mesh(marbleGeometry,marblePaint));
+  batch(head,'shell',({egg,box,pin,slab})=>{
+    // A small star roundel keeps the direction of roll readable on the back.
+    pin(wine,[0,0,-.526],.189,.189,.025,[-pi/2,0,0],24);
+    pin(red,[0,0,-.541],.169,.169,.022,[-pi/2,0,0],24);
+    const star=Array.from({length:10},(_,i)=>{
+      const r=i%2?.066:.146;
+      return [sin(i*pi/5)*r,cos(i*pi/5)*r];
+    });
+    slab(cream,star,[0,0,-.554],.012);
     // Aviator's cap band and ear cups.
     pin(wine,[0,.299,0],.428,.51,.125,[],32);
     pin(red,[0,.303,0],.441,.506,.095,[],32);
@@ -135,7 +148,6 @@ function pilot(parent) {
         [.045,.014,.115],[a,0,-s*.835]);
     }
   });
-  // Only the edge of the rolling shell shows under the face.
   return {head,eyes,goggles,flaps,mouth,tread};
 }
 
@@ -200,22 +212,26 @@ export function hero() {
   const root=new T.Group(), bank=group(root);
   const {head,eyes,goggles,flaps,mouth,tread}=pilot(bank);
   const {body,wings,prop}=aircraft(bank);
-  let look=0, rise=0, roll=0, spin=0;
-  function animate({time:t=0,dt=.016,air=0,vx=0,vz=0,vy=0,speed=0,gulp=0,blink=0}={}) {
+  const initial=new T.Quaternion().setFromEuler(new T.Euler(-.464,START_YAW,0,'YXZ'));
+  const forward=new T.Quaternion().setFromEuler(new T.Euler(-.061,pi,0,'YXZ'));
+  const sideAxis=new T.Vector3();
+  let rise=0, roll=0;
+  function animate({time:t=0,dt=.016,air=0,vx=0,vy=0,speed=0,gulp=0,blink=0,orientation}={}) {
     const a=soften(air,0,1), gulpSize=soften(gulp,0,1);
     const steer=T.MathUtils.clamp(vx/7,-1,1);
     const blend=1-Math.exp(-dt*10);
-    look+=(steer*.26-T.MathUtils.clamp(vz/7,-1,1)*.11-look)*blend;
     rise+=(T.MathUtils.clamp(vy*.042,-.22,.22)-rise)*blend;
     roll+=(-.46*steer-roll)*blend;
     bank.rotation.set(a*(rise+.028*cos(t*5)),-a*steer*.12,a*roll);
     // Before the wings snap into place the pilot ducks and spins around.
     head.position.set(0,a*(.377+.189*gulpSize)-.085*sin(a*pi),a*(-.04+.218*gulpSize));
     head.scale.setScalar(1-.411*a + gulpSize*(.067+.53*a));
-    head.rotation.order='YXZ';
-    const turn=a*(1-gulpSize);
-    head.rotation.set(-.464+(rise*-.56+.036*sin(t*3))*(1-a)+.403*turn,
-      .524+look*(1-a)+(pi-.524)*turn,-look*.32+.035*sin(t*4)*(1-a));
+    // Eyes, cap, trim and winglets all share the physical orientation.
+    head.quaternion.copy(initial);
+    if(orientation)head.quaternion.premultiply(orientation);
+    head.quaternion.slerp(forward,a*(1-gulpSize));
+    // Look up into the enemy's arc before closing the jaw.
+    if(gulpSize>0&&a===0)head.rotateX(-1.06*gulpSize);
     eyes.position.set(0,.019+.212*gulpSize,-.022*gulpSize);
     const wink=max(0,1-abs((t+.6)%3.57-.093)*11);
     eyes.scale.y=max(.074,(1-max(blink,wink))*(1-.53*gulpSize));
@@ -223,11 +239,14 @@ export function hero() {
     mouth.visible=gulpSize>.002;
     mouth.scale.set(.225+.775*gulpSize, .021+.979*gulpSize, .45+.55*gulpSize);
     mouth.position.set(0,-.185+.04*gulpSize,.5-.031*gulpSize);
-    spin+=(.508*vx-.861*vz)*dt*1.825*(1-a);
-    tread.rotation.x=spin;
-    tread.visible=turn<.86;
+    tread.visible=a<.86;
+    const tilt=sideAxis.set(1,0,0).applyQuaternion(head.quaternion).y;
     for(let i=0;i<2;i++){
       const s=sides[i];
+      // Tuck the lower winglet in as it passes the contact patch.
+      const fold=(1-a)*soften(-s*tilt,.32,.89);
+      flaps[i].scale.x=1-.93*fold;
+      flaps[i].position.x=s*(.555-.09*fold);
       flaps[i].rotation.set(-.22-.42*a,s*(.267+.38*speed),s*(.13*sin(6*t+i*.46)-rise*.94));
     }
     body.visible=air>.025;
