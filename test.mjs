@@ -9,7 +9,7 @@ import {courses} from './game/levels.js'
 // Use only normal direction and action inputs. Compensate for inertia by
 // releasing a direction shortly before reaching each turn or practice ring.
 const axis = delta => Math.abs(delta) > .16 ? Math.sign(delta) : 0
-function pilot(releaseSpring) {
+function pilot(releaseSpring, route) {
   let waypoint = 1, level
   return run => {
     if (run.phase !== 'play') return {}
@@ -28,7 +28,7 @@ function pilot(releaseSpring) {
       }
     }
     if (releaseSpring && run.toss) return {x:0, y:0, bite}
-    const path = courses[run.world].path
+    const path = route ?? courses[run.world].path
     if (waypoint < path.length-1 &&
         Math.hypot(path[waypoint][0]-p.x, path[waypoint][1]-p.s) < .95) waypoint++
     const x = axis(path[waypoint][0]-p.x-.18*p.vx)
@@ -45,7 +45,7 @@ for (const hz of [30,60,120]) for (const release of [false,true]) {
   test('Full run at '+hz+' Hz, '+(release?'coast':'steer')+' after springs', () => {
     const drive = pilot(release)
     const stages = [], caught = new Set(), sounds = {}
-    let points = 0, springs = 0
+    let points = 0, springs = 0, crossings = 0
     const run = new Run((event, value, point, game) => {
       if (event === 'load') stages.push(2*game.world + Number(game.flying))
       if (event !== 'audio') return
@@ -63,19 +63,38 @@ for (const hz of [30,60,120]) for (const release of [false,true]) {
       points += ({gem:100,ring:200,gulp:750,boom:300,check:250})[value] || 0
     })
 
-    for (let frame=0; frame<180*hz && run.phase!=='win'; frame++) {
+    for (let frame=0; frame<90*courses.length*hz && run.phase!=='win'; frame++) {
       const wasLaunched = run.toss > 0
+      const crossing = run.phase==='launch' || run.phase==='arrive'
+      const ahead = crossing && run.prepareNext()
+      const {level, p, hp, score, charge} = run
+      const before = crossing && {...p}
       run.step(1/hz, drive(run))
+      if (level !== run.level) {
+        crossings++
+        assert.equal(run.level, ahead.level, 'reuse the preview map')
+        assert.equal(run.shift, ahead.origin)
+        const {x,y,s} = run.shift
+        const jump = Math.hypot(before.x-x-run.p.x, before.s-s-run.p.s, before.y-y-run.p.y)
+        assert.ok(jump < 12/hz, 'discontinuous crossing at '+crossings)
+        assert.equal(run.air, 1)
+        assert.equal(run.phase, run.flying ? 'play' : 'land')
+        assert.equal(run.hp, Math.min(4,hp+1))
+        assert.equal(run.score, score)
+        assert.equal(run.charge, charge)
+      }
       if (!wasLaunched && run.toss) springs++
       assert.equal(run.resets, 0, 'unexpected reset on island '+(run.world+1))
       assert.ok(Number.isFinite(run.p.x + run.p.s + run.p.y))
       assert.ok(run.charge >= 0 && run.charge <= 100)
     }
     assert.equal(run.phase, 'win')
-    assert.deepEqual(stages, [0,1,2,3,4,5])
+    assert.equal(crossings, 2*courses.length-1)
+    assert.equal(run.bonus, Math.max(0,Math.ceil(100*courses.length-run.runTime)*10)+run.hp*250)
+    assert.deepEqual(stages, Array.from({length:2*courses.length},(_,i)=>i))
     assert.equal(springs, courses.reduce((n,c) => n+c.gaps.length, 0))
     assert.ok(sounds.jump && sounds.boom && sounds.gulp)
-    assert.equal(sounds.launch, 3)
+    assert.equal(sounds.launch, courses.length)
     assert.equal(sounds.gulp, caught.size)
     assert.equal(run.eaten, caught.size)
     assert.ok([...caught].every(e => e.gone))
@@ -83,6 +102,45 @@ for (const hz of [30,60,120]) for (const release of [false,true]) {
     assert.equal(run.score, points+run.bonus)
   })
 }
+
+test('Each gold bridge connects back to the main course with normal inputs', () => {
+  let bridges = 0
+  for (const [world, c] of courses.entries()) for (const [a,b,x,width] of c.bridges ?? []) {
+    const start = c.path[a][1], end = c.path[b][1]
+    const route = [...c.path.slice(0,a+1), [x,start], [x,end], ...c.path.slice(b+1)]
+    const drive = pilot(false, route)
+    const run = new Run(() => {}, {world})
+    let crossed = false
+    for (let i=0; i<75*60 && run.phase==='play'; i++) {
+      run.step(1/60,drive(run))
+      const p = run.p
+      if (Math.abs(p.x-x)<width/2 && Math.abs(p.s-(start+end)/2)<.5) crossed = true
+    }
+    assert.ok(crossed, 'missed bridge '+x+' in '+c.name)
+    assert.equal(run.phase, 'launch', c.name)
+    assert.equal(run.resets, 0)
+    bridges++
+  }
+  assert.equal(bridges,19)
+})
+
+test('All ports can start independently and a practice clear earns no campaign bonus', () => {
+  assert.equal(courses.length,12)
+  for (const world of courses.keys()) for (const flying of [false,true]) {
+    const run = new Run(() => {}, {world,flying})
+    assert.equal(run.practice, true)
+    assert.equal(run.world, world)
+    assert.equal(run.flying, flying)
+    assert.equal(run.phase, 'play')
+    assert.equal(run.p.on, !flying)
+    if (!flying || world !== courses.length-1) continue
+    assert.equal(run.prepareNext(),null)
+    const drive = pilot(false)
+    for (let i=0; i<60*60 && run.phase!=='win'; i++) run.step(1/60,drive(run))
+    assert.equal(run.phase,'win')
+    assert.equal(run.bonus,0)
+  }
+})
 
 test('Falling after a checkpoint restores position and keeps collected gems gone', () => {
   const run = new Run(() => {})

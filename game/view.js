@@ -3,8 +3,8 @@ import {SoftwareRenderer} from './software.js'
 import {scenery} from './scenery.js'
 import {hero,foe} from './actors.js'
 import {sky} from './sky.js'
-import {clamp} from './levels.js'
-import {RADIUS} from './run.js'
+import {clamp,courses} from './levels.js'
+import {RADIUS,TAKEOFF,APPROACH} from './run.js'
 const {max,min,abs,sin,cos,sqrt,PI,exp,hypot}=Math
 const tint=hex=>new T.MeshBasicMaterial({color:hex})
 const circle=new T.CircleGeometry(1,24).rotateX(-PI/2)
@@ -23,6 +23,8 @@ const haloTexture=(()=>{
 })()
 const gleam=new T.SpriteMaterial({map:haloTexture,color:0xffad2a,blending:T.AdditiveBlending,depthWrite:false,opacity:.68})
 const cursor=new T.Vector3()
+const skylight=[0xf6feff,0xffe1e0,0xb3bdff].map(c=>new T.Color(c))
+const daylight=[0xfff5df,0xffe1ba,0xefd4ff].map(c=>new T.Color(c))
 const materialCache=new Map()
 function color(c){
   if(!materialCache.has(c))materialCache.set(c,tint(c))
@@ -30,7 +32,11 @@ function color(c){
 }
 export class View{
   constructor(){
-    this.bg=sky(document.querySelector('#sea'))
+    const sea=document.querySelector('#sea')
+    this.horizon=document.createElement('canvas')
+    sea.after(this.horizon)
+    this.surface=sky(sea)
+    this.airspace=sky(this.horizon)
     this.canvas=document.querySelector('#playfield')
     const gl=this.canvas.getContext('webgl2',{alpha:true,antialias:false,powerPreference:'high-performance'})
     this.renderer=gl ? new T.WebGLRenderer({canvas:this.canvas,context:gl,alpha:true}) : new SoftwareRenderer(this.canvas)
@@ -57,37 +63,82 @@ export class View{
     this.root.add(m)
     return m
   }
-  load(run){
-    this.root.children.forEach(m=>{if(m.userData.disposable)m.geometry.dispose();if(m.userData.ownMaterial)m.material.dispose()})
-    this.root.clear()
-    this.x=0;this.s=0;this.y=0;this.snap=true
-    this.bits=[];this.foes=[];this.items=[];this.shots=[];this.trail=0
-    const {level:L,flying,world}=run
-    this.sky.color.setHex([0xf6feff,0xffe1e0,0xb3bdff][world])
-    this.sun.color.setHex([0xfff5df,0xffe1ba,0xefd4ff][world])
-    this.decor=scenery(this.root,world,flying,L)
-    this.shadow=this.mesh(circle,groundShade)
+  buildSector({level:L,world,flying}){
+    const root=new T.Group(),foes=[],items=[]
+    const mesh=(geo,mat)=>{
+      const m=new T.Mesh(geo,mat)
+      root.add(m)
+      return m
+    }
+    const decor=scenery(root,world,flying,L)
     for(const e of L.enemies){
       const actor=foe(e.kind)
-      this.root.add(actor.root)
-      this.foes.push({e,actor,shadow:this.mesh(circle,groundShade)})
+      root.add(actor.root)
+      foes.push({e,actor,shadow:mesh(circle,groundShade)})
     }
     for(const g of flying?L.rings:L.gems){
-      const body=this.mesh(flying?ring:gem,gold)
+      const body=mesh(flying?ring:gem,gold)
       let glow
       if(flying){
-        glow=this.mesh(outer,light)
+        glow=mesh(outer,light)
         glow.position.set(g.x,g.y,-g.s)
       }else{
         body.scale.y=1.38
-        glow=this.mesh(cube,light)
+        glow=mesh(cube,light)
       }
       body.position.set(g.x,g.y,-g.s)
       const halo=new T.Sprite(gleam)
       halo.scale.setScalar(flying?1.52:1.57)
-      this.root.add(halo)
-      this.items.push({g,body,glow,halo,shade:this.mesh(circle,groundShade)})
+      root.add(halo)
+      items.push({g,body,glow,halo,shade:mesh(circle,groundShade)})
     }
+    this.scene.add(root)
+    return {root,level:L,decor,foes,items,flying,theme:courses[world].theme??world}
+  }
+  discard(sector){
+    if(!sector)return
+    this.scene.remove(sector.root)
+    sector.root.traverse(m=>{
+      if(m.userData.disposable)m.geometry.dispose()
+      if(m.userData.ownMaterial)m.material.dispose()
+    })
+  }
+  load(run){
+    this.discard(this.previous)
+    this.previous=null
+    // Move both maps by the same offset as the pilot. The old map stays in
+    // view behind us until its last edge has passed out of the camera.
+    if(run.shift&&this.current){
+      const {x,y,s}=run.shift
+      this.previous=this.current
+      this.previous.root.position.set(-x,-y,s)
+      this.x-=x;this.y-=y;this.s-=s
+      this.scrollX+=x;this.scrollS+=s
+    }else{
+      this.discard(this.current)
+      this.x=this.y=this.s=this.scrollX=this.scrollS=0
+      this.snap=true
+    }
+    if(this.preview?.level!==run.level){
+      this.discard(this.preview)
+      this.preview=this.buildSector(run)
+    }
+    this.current=this.preview
+    // A direct start (or very few frames before landing) may skip preloading.
+    const {tiles}=this.current.decor
+    while(!tiles.next().done){}
+    this.current.root.position.set(0,0,0)
+    this.preview=null
+    this.root.clear()
+    this.bits=[];this.shots=[];this.trail=0
+    this.shadow=this.mesh(circle,groundShade)
+  }
+  lookAhead(run){
+    const next=run.prepareNext()
+    if(!next)return
+    const {x,y,s}=next.origin
+    this.preview=this.buildSector(next)
+    this.preview.root.position.set(x,y,-s)
   }
   spark(c,point,n=11,force=1){
     for(let i=0;i<n;i++){
@@ -115,35 +166,14 @@ export class View{
     m.rotation.x=Math.atan(k)
     m.scale.set(r,1,r)
   }
-  draw(run,dt){
-    if(this.w!==innerWidth||this.h!==innerHeight)this.size()
-    const {camera:cam,aspect:a}=this
-    const {level:L,p,world,flying,time:t,air,phase,local}=run
-    let y=flying?1.85:p.on?p.y-RADIUS:clamp(p.y-1,this.y-.5,this.y+.7)
-    if(phase==='reset')y=this.y
-    const dx=1-exp(-dt*9),dz=1-exp(-dt*11)
-    const x=p.x+(flying?-p.x*.76:p.vx*.16)
-    const s=p.s+(flying?4.92:1.2+p.vs*.17)
-    this.x+=(x-this.x)*(this.snap?1:dx)
-    this.s+=(s-this.s)*(this.snap?1:dz)
-    this.y+=(y-this.y)*(this.snap?1:1-exp(-dt*5))
-    this.snap=false
-    const shock=this.reduced?0:run.shake*.76
-    const yaw=flying?min(.45,a*.46):.52,pitch=flying?.515:.719
-    const size=flying?max(15.6,18.8/a):max(11.8,11.6/a)
-    const zoom=phase==='launch'?1-.24*sin(min(local/1.77,1)*PI):1
-    const height=size*zoom
-    cam.left=-height*a*.5;cam.right=-cam.left;cam.top=height*.5;cam.bottom=-cam.top
-    cam.updateProjectionMatrix()
-    const lead=flying?min(1.72,a*1.5):.46
-    const tx=this.x+shock*sin(t*131)-lead*cos(yaw),ty=this.y+.52+shock*sin(t*97),tz=-this.s+lead*sin(yaw)
-    cam.position.set(tx+sin(yaw)*cos(pitch)*50,ty+sin(pitch)*50,tz+cos(yaw)*cos(pitch)*50)
-    cam.lookAt(tx,ty,tz);cam.updateMatrixWorld()
-    this.bg(world,t,this.x,this.s,flying)
-    this.decor(t,p.s,phase==='launch'?.5-.5*cos(PI*clamp(local/.48)):0)
-    for(const {g,body,glow,halo,shade} of this.items){
-      const visible=!g.gone&&abs(g.s-this.s)<(flying?31:24)
-      body.visible=glow.visible=halo.visible=shade.visible=visible&&(!flying||g.s>p.s-1.6)
+  drawSector(sector,run,open){
+    const {root,level:L,flying}=sector
+    const {p,time:t}=run
+    const cameraS=this.s+root.position.z, pilotS=p.s+root.position.z
+    sector.decor.animate(t,pilotS,open)
+    for(const {g,body,glow,halo,shade} of sector.items){
+      const visible=!g.gone&&abs(g.s-cameraS)<(flying?31:24)
+      body.visible=glow.visible=halo.visible=shade.visible=visible&&(!flying||g.s>pilotS-1.6)
       if(!body.visible)continue
       if(!flying){
         body.rotation.y=t*2.6+g.s*.3+g.x
@@ -158,9 +188,9 @@ export class View{
         this.shade(shade,g.x,g.s,0,1.28);shade.scale.z=.16
       }
     }
-    for(const {e,actor,shadow} of this.foes){
+    for(const {e,actor,shadow} of sector.foes){
       const root=actor.root
-      root.visible=shadow.visible=!e.gone&&abs(e.s-this.s)<(flying?30:24)
+      root.visible=shadow.visible=!e.gone&&abs(e.s-cameraS)<(flying?30:24)
       if(!root.visible)continue
       const f=e.swirl||0
       root.position.set(e.x+(p.x-e.x)*f+sin(f*PI*2)*.39,e.y+(p.y-e.y)*f+1.34*sin(f*PI)+(flying?0:.79*f*run.gulp),-e.s-(p.s-e.s)*f)
@@ -169,8 +199,55 @@ export class View{
       actor.animate(t+e.phase*.17)
       this.shade(shadow,e.x,e.s,flying?0:L.floor(e.x,e.s),.41*(1-f),L.cell?.(e.x,e.s)?.slope)
     }
+  }
+  draw(run,dt){
+    if(this.w!==innerWidth||this.h!==innerHeight)this.size()
+    const {camera:cam,aspect:a}=this
+    const {level:L,p,flying,time:t,air,phase,local}=run
+    if(this.previous&&p.s>32){
+      this.discard(this.previous)
+      this.previous=null
+    }
+    // Prepare geometry before the crossing, outside the transformation.
+    if(!this.preview && L.goal.s-p.s<42 && (flying||run.progress>.52||phase==='launch'))this.lookAhead(run)
+    this.preview?.decor.tiles.next()
+    const approach=phase==='arrive'&&this.preview?T.MathUtils.smoothstep(local,0,APPROACH):0
+    const flight=phase==='launch'?T.MathUtils.smoothstep(local,.22,TAKEOFF):
+      phase==='land'?air*.55:flying?1-.45*approach:0
+    const mix=(a,b)=>a+(b-a)*flight
+    let y=mix(p.on?p.y-RADIUS:clamp(p.y-1,this.y-.5,this.y+.7),1.85+(this.preview?.root.position.y||0))
+    if(phase==='reset')y=this.y
+    const dx=1-exp(-dt*9),dz=1-exp(-dt*11)
+    const x=mix(p.x+p.vx*.16,p.x*.24)+(phase==='launch'?L.goal.x*.76*flight:0)
+    const s=p.s+mix(1.2+p.vs*.17,4.92)
+    this.x+=(x-this.x)*(this.snap?1:dx)
+    this.s+=(s-this.s)*(this.snap?1:dz)
+    this.y+=(y-this.y)*(this.snap?1:1-exp(-dt*5))
+    this.snap=false
+    const shock=this.reduced?0:run.shake*.76
+    const yaw=mix(.52,min(.45,a*.46)),pitch=mix(.719,.515)
+    const size=mix(max(11.8,11.6/a),max(15.6,18.8/a))
+    const zoom=!this.reduced&&phase==='launch'?1-.18*sin(clamp(local/TAKEOFF)*PI):1
+    const height=size*zoom
+    cam.left=-height*a*.5;cam.right=-cam.left;cam.top=height*.5;cam.bottom=-cam.top
+    cam.updateProjectionMatrix()
+    const lead=mix(.46,min(1.72,a*1.5))
+    const tx=this.x+shock*sin(t*131)-lead*cos(yaw),ty=this.y+.52+shock*sin(t*97),tz=-this.s+lead*sin(yaw)
+    cam.position.set(tx+sin(yaw)*cos(pitch)*50,ty+sin(pitch)*50,tz+cos(yaw)*cos(pitch)*50)
+    cam.lookAt(tx,ty,tz);cam.updateMatrixWorld()
+    const landTheme=(phase==='arrive'?this.preview:this.current)?.theme??this.current.theme
+    const airTheme=(phase==='land'?this.previous:this.current)?.theme??this.current.theme
+    this.sky.color.lerpColors(skylight[landTheme],skylight[airTheme],flight)
+    this.sun.color.lerpColors(daylight[landTheme],daylight[airTheme],flight)
+    const bx=this.x+this.scrollX,bs=this.s+this.scrollS
+    if(flight<1)this.surface(landTheme,t,bx,bs,false)
+    if(flight>0)this.airspace(airTheme,t,bx,bs,true)
+    this.horizon.style.opacity=flight
+    if(this.previous)this.drawSector(this.previous,run,1)
+    if(this.preview)this.drawSector(this.preview,run,0)
+    this.drawSector(this.current,run,phase==='launch'?.5-.5*cos(PI*clamp(local/.48)):0)
     const root=this.subject.root
-    root.visible=phase!=='reset'&&(!run.inv||run.gulp>0||Math.floor(t*13)%3!==0)
+    root.visible=phase!=='reset'&&(phase!=='play'||!run.inv||run.gulp>0||Math.floor(t*13)%3!==0)
     const speed=min(1,hypot(p.vx,p.vs)/7)
     this.subject.animate({time:t,dt,air,vx:p.vx,vy:p.vy,speed,gulp:run.gulp,orientation:run.orientation})
     const land=run.squash*.89*cos((.32-run.squash)*22)
@@ -180,7 +257,13 @@ export class View{
     const wake=flying?.052*sin(t*5):0
     root.scale.set(chomp/sqrt(squash),squash*chomp,chomp/sqrt(squash))
     root.position.set(p.x,p.y+wake+(squash*chomp-1)*.44,-p.s)
-    this.shade(this.shadow,p.x,p.s,flying?0:L.floor(p.x,p.s),flying?1.02:.53,L.cell?.(p.x,p.s)?.slope)
+    // Cast onto the actual tiles beneath us, including the preview map.
+    let floor=flying?0:L.floor(p.x,p.s)
+    if(phase==='launch'&&p.s>=L.goal.s+5)floor=L.goal.h
+    if(phase==='arrive'&&p.s>L.length+5){
+      floor=this.preview?.level.floor(p.x,p.s+this.preview.root.position.z)??-99
+    }
+    this.shade(this.shadow,p.x,p.s,floor,.53+.49*air,L.cell?.(p.x,p.s)?.slope)
     if(phase==='reset')this.shadow.visible=false
     this.trail+=dt
     if(speed>.43&&this.trail>.043&&phase==='play'){
@@ -208,7 +291,5 @@ export class View{
       if(b)m.position.set(b.x,b.y,-b.s)
     })
     this.renderer.render(this.scene,cam)
-    const fade=phase==='launch'?clamp((local-1.47)/.3):phase==='arrive'?clamp((local-.86)/.3):clamp(1-local/.38)
-    document.getElementById('flash').style.opacity=this.reduced?0:fade
   }
 }

@@ -270,7 +270,7 @@ export function sky(canvas) {
       const a=[.202,.866,.35][i], b=[.374,.673,.984][i];
       const y=wrap((seaH+88)*b+dy*1.27,seaH+88)-44;
       const l=round((flying?.34+.7*max(0,y)/seaH:.79)*[69,91,60][i]);
-      const xx=round(a*w+dx*1.27-l*.5);
+      const xx=round(wrap(a*(w+l)+dx*1.27,w+l)-l);
       g.globalAlpha=flying?min(1,max(0,y/24))*(.64+.33*(y+44)/(seaH+88)):.84;
       g.drawImage(islands[i],xx,round(y+line-l*.46),l,round(l*2/3));
     }

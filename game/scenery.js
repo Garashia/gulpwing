@@ -1,5 +1,7 @@
 import * as T from 'three'
 import {prop} from './props.js'
+import {drawMachines} from './machines.js'
+import {courses} from './levels.js'
 const {abs,sin,cos,PI,min,max}=Math
 const cache=new Map()
 const white=0xfffae1,red=0xff3d4b, yellow=0xffd635,ink=0x163967
@@ -52,27 +54,43 @@ class Shapes{
   }
 }
 const edge=[[1,0],[0,1],[-1,0],[0,-1]]
-function ground(batch,L,P,add,root){
+// Split long routes into independently culled meshes. During the approach,
+// build the nearest floor first, then spread the rest over subsequent frames.
+function* pavement(root,L,P){
+  const blocks=new Map()
   for(const c of L.cells.values()){
-    const {x,h,s,slope:k}=c
-    batch.box(P[2],x,h-.25,s,1,.42,1,k)
-    batch.box(P[abs(x+s)%2],x,h-.052,s,.987,.104,.987,k)
-    batch.box(0xfff9df,x,h-.013-.454*k,s-.454,.945,.029,.034,k)
-    for(const [dx,ds] of edge){
-      if(L.cell(x+dx,s+ds))continue
-      const rim=(c,out,off,y,w,height,len)=>{
-        const sx=x+dx*out-ds*off,ss=s+ds*out+dx*off
-        batch.box(c,sx,h+y+(ss-s)*k,ss,dx?w:len,height,dx?len:w,k)
-      }
-      rim(P[4],.365,0,-.73,.25,.86,1)
-      rim(P[3],.453,0,-.6,.16,.59,.95)
-      rim(P[2],.47,0,-.28,.2,.16,1)
-      rim(P[5],.483,0,-.41,.124,.066,.94)
-      rim(P[2],.42,0,-1.08,.21,.103,.79)
-      rim(abs(x+s)%2?white:red,.455,0,-.069,.22,.205,1)
-      rim(white,.54,0,-.683,.033,.097,.106)
-    }
+    const key=Math.floor(c.x/12)+','+Math.floor(c.s/12)
+    if(!blocks.has(key))blocks.set(key,[])
+    blocks.get(key).push(c)
   }
+  for(const cells of blocks.values()){
+    const batch=new Shapes()
+    for(const c of cells){
+      const {x,h,s,slope:k}=c
+      batch.box(P[2],x,h-.25,s,1,.42,1,k)
+      const tiles=c.shortcut?[0xffe183,0xffb33e]:P
+      batch.box(tiles[abs(x+s)%2],x,h-.052,s,.987,.104,.987,k)
+      batch.box(0xfff9df,x,h-.013-.454*k,s-.454,.945,.029,.034,k)
+      for(const [dx,ds] of edge){
+        if(L.cell(x+dx,s+ds))continue
+        const rim=(c,out,off,y,w,height,len)=>{
+          const sx=x+dx*out-ds*off,ss=s+ds*out+dx*off
+          batch.box(c,sx,h+y+(ss-s)*k,ss,dx?w:len,height,dx?len:w,k)
+        }
+        rim(P[4],.365,0,-.73,.25,.86,1)
+        rim(P[3],.453,0,-.6,.16,.59,.95)
+        rim(P[2],.47,0,-.28,.2,.16,1)
+        rim(P[5],.483,0,-.41,.124,.066,.94)
+        rim(P[2],.42,0,-1.08,.21,.103,.79)
+        rim(abs(x+s)%2?white:red,.455,0,-.069,.22,.205,1)
+        rim(white,.54,0,-.683,.033,.097,.106)
+      }
+    }
+    batch.build(root)
+    yield
+  }
+}
+function ground(batch,L,P,add,root){
   for(const r of L.rails){
     const {dx,ds,x,s,h}=r
     for(let j=-4;j<=4;j++){
@@ -97,7 +115,7 @@ function ground(batch,L,P,add,root){
     for(let i=0;i<2;i++){
       const a=x+dx*(i*.61+.57),b=s+ds*(i*.61+.57)
       batch.arrow(P[4],a,h+.022,b,dx,ds,.81)
-      batch.arrow(0xfffbec,a,h+.03,b,dx,ds,.61)
+      batch.arrow(q.shortcut?yellow:0xfffbec,a,h+.03,b,dx,ds,.61)
     }
   }
   for(const q of L.checks){
@@ -131,9 +149,10 @@ function ground(batch,L,P,add,root){
     return m
   })
 }
-function runway(b,L,P,add,root){
+function* tarmac(root,L,P){
+  let b=new Shapes()
   // Inlaid guide stripes and regularly spaced lamps give the eye a height reference.
-  for(let s=-8;s<L.length+18;s+=2){
+  for(let s=-2;s<L.length+6;s+=2){
     const j=s/2
     b.box(P[4],0,-.32,s,13.6,.54,2)
     for(let i=-3;i<=3;i++){
@@ -152,7 +171,14 @@ function runway(b,L,P,add,root){
         b.box(yellow,d*6.64,.61,s,.4,.24,.4)
       }
     }
+    if(j%10===8||s+2>=L.length+6){
+      b.build(root)
+      yield
+      b=new Shapes()
+    }
   }
+}
+function runway(b,L,P,add,root){
   for(const w of L.walls){
     const b=new Shapes()
     const {s,kind,k}=w
@@ -190,11 +216,17 @@ function runway(b,L,P,add,root){
   for(const d of [-1,1])add('flag',d*6,.25,L.length,2)
 }
 export function scenery(root,world,flying,L){
-  const b=new Shapes(),P=palettes[world],rotors=[],floaters=[]
+  const theme=courses[world].theme??world
+  const b=new Shapes(),P=palettes[theme].slice(),rotors=[],floaters=[]
+  // Keep the course markings consistent while varying the stone in each port.
+  const paving=[null,null,null,[0xecfafa,0x55b7e0],[0xffedb2,0xfa977c],[0xbdd5fc,0x7971cd],
+    [0xe3ffd8,0x8ad883],[0xffefd9,0xef89ad],[0xc4eaff,0x6082bc],
+    [0xcaf9f0,0x42c6c9],[0xffe58f,0xf58658],[0xc4baff,0x7160b7]][world]
+  if(paving)[P[0],P[1]]=paving
   let seed=world*2813+812
   const rand=()=>((seed=Math.imul(seed,48271)>>>0)/4294967296)
   function add(kind,x,y,s,scale=1){
-    const node=prop(kind,world,Math.floor(rand()*4))
+    const node=prop(kind,theme,Math.floor(rand()*4))
     node.scale.setScalar(scale)
     node.position.set(x,y,-s)
     root.add(node)
@@ -211,6 +243,11 @@ export function scenery(root,world,flying,L){
     return node
   }
   function island(x,h,s,r,type){
+    if(!flying){
+      const reach=Math.ceil(1.2*r+.5)
+      for(let a=-reach;a<=reach;a++)for(let b=-reach;b<=reach;b++)
+        if(L.cell(x+a,s+b))return
+    }
     const size=r*.5
     for(let i=-2;i<=2;i++){
       const d=(abs(i)===2?2.9:abs(i)===1?4.15:4.75)*size,H=(i%2?2.5:2.1)*size
@@ -226,20 +263,21 @@ export function scenery(root,world,flying,L){
       b.box(j%3?P[7]:white,x+l*size,h+.022,s+(i+rand()*.56-.28)*size,(.08+rand()*.12)*size,0,.079*size)
     }
     if(type!=='palm')add('palm',x+size,h,s-.59*size,.78*size)
-    for(let j=0;j<3;j++)add(world===2&&j===1?'crystal':'bush',x+(j-1)*.96*size,h,s-(1.4-rand()*.47)*size,(.68+.32*rand())*size)
+    for(let j=0;j<3;j++)add(theme===2&&j===1?'crystal':'bush',x+(j-1)*.96*size,h,s-(1.4-rand()*.47)*size,(.68+.32*rand())*size)
   }
   if(flying)runway(b,L,P,add,root)
   else ground(b,L,P,add,root)
+  const moveMachines=!flying&&drawMachines(root,L,Shapes)
   if(!flying){
     island(-7.2,-1.5,1.55,2.07,'lighthouse')
-    island(6.2,-1.5,1.5,2.15,'palm')
-    add('palm',7,-1.5,2.6,1.15)
+    island(7.2,-1.5,1.5,2.15,'palm')
     add('balloon',-7.1,1,12,1)
     for(let j=1;j<L.turns.length;j++){
       const pt=L.turns[j]
+      if(pt.shortcut)continue
       const left=pt.x<1?-1:1
       island(pt.x+left*(6.6+rand()),pt.h-2.16,pt.s+1,1.7+rand()*.62,j%2?'windmill':'lighthouse')
-      if(j%2===0)add('balloon',pt.x+left*9,pt.h+2,pt.s+3.2,1)
+      if(j%2===0&&!L.cell(pt.x+left*9,pt.s+3.2))add('balloon',pt.x+left*9,pt.h+2,pt.s+3.2,1)
     }
     island(L.goal.x-6.7,L.goal.h-1,L.goal.s-1.5,2.16,'palm')
   }else{
@@ -250,7 +288,9 @@ export function scenery(root,world,flying,L){
     }
   }
   b.build(root)
-  return (t,s,open)=>{
+  const tiles=flying?tarmac(root,L,P):pavement(root,L,P)
+  function animate(t,s,open){
+    if(moveMachines)moveMachines(t)
     if(L.doors)L.doors.forEach((door,i)=>{door.rotation.z=(i?1:-1)*open*1.34})
     for(const w of L.walls||[]){
       const d=w.s-s
@@ -261,4 +301,5 @@ export function scenery(root,world,flying,L){
     for(const r of rotors)if(r)r.rotation.z=t*1.27
     floaters.forEach(({node,y},i)=>{node.position.y=y+.29*sin(i+1.6*t);node.rotation.z=.066*cos(i+t)})
   }
+  return {tiles,animate}
 }

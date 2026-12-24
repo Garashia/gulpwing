@@ -1,8 +1,10 @@
+import {atlas,chart} from './atlas.js'
 import {brand} from './brand.js'
 import {Run} from './run.js'
 import {courses,clamp} from './levels.js'
 import {Sound} from './sound.js'
 import {View} from './view.js'
+import {flightHUD} from './altitude.js'
 
 const $=id=>document.getElementById(id)
 const sound=new Sound(), keys=new Set()
@@ -14,6 +16,8 @@ let messageUntil=0,toastUntil=0,elapsed=0,lastTime=0
 const digits=n=>String(n).padStart(6,'0')
 const write=(id,text)=>{if($(id).textContent!==text)$(id).textContent=text}
 const icon=(id,ref)=>$(id).querySelector('use').setAttribute('href','#'+ref)
+const showAltitude=flightHUD($,write)
+const selectPort=atlas($,launch,sound)
 brand()
 write('record',digits(best))
 function audio(){
@@ -42,6 +46,14 @@ function pause(flag){
   if(state!=='game'&&state!=='pause')return
   resetInput();state=flag?'pause':'game'
   if(!flag)sound.unlock()
+  if(flag){
+    $('pauseRoute').hidden=game.flying
+    $('pauseMenu').classList.toggle('withRoute',!game.flying)
+    if(!game.flying){
+      chart($('positionMap'),game.world,game.p)
+      write('routeTip',courses[game.world].hint)
+    }
+  }
   sound.pause(flag);modal(flag?'pauseMenu':null)
   elapsed=0;lastTime=performance.now()
 }
@@ -51,12 +63,12 @@ function info(){
 }
 function back(){
   if(state==='pauseHelp'){state='pause';modal('pauseMenu')}
-  else if(state==='titleHelp'){state='title';modal()}
+  else if(state==='titleHelp'||state==='select'){state='title';modal()}
   else if(state==='game')pause(true)
   else if(state==='pause')pause(false)
   else if(state==='win')title()
 }
-function launch(){
+function launch(start){
   resetInput()
   sound.unlock()
   if(!view){
@@ -69,7 +81,7 @@ function launch(){
   document.getElementById('popups').replaceChildren()
   sound.pause(false);sound.fx('start')
   elapsed=0;state='game'
-  game=new Run(events)
+  game=new Run(events,start)
   view.draw(game,0);hud()
   lastTime=performance.now()
 }
@@ -78,12 +90,10 @@ function events(event,value,pt,r){
     case 'load':{
       const c=courses[r.world]
       view.load(r)
-      $('alert').hidden=true
       sound.setMode(r.flying?'fly':'roll',r.world)
-      write('stageNo','0'+(r.world+1)+(r.flying?'  FLY':'  ROLL'))
+      write('stageNo',String(r.world+1).padStart(2,'0')+'/'+courses.length+(r.flying?'  FLY':'  ROLL'))
       write('stageName',r.flying?c.flight:c.name)
       write('jump',r.flying?'FIRE':'JUMP')
-      $('alt').hidden=!r.flying
       $('guide').innerHTML=r.flying?'<b>← →</b> 旋回　 <b>↑ ↓</b> 高度　 <b>SPACE</b> 連射　 <b>X</b> 丸呑み':'<b>↑ ↗　→ ↘</b>　 移動　 <b>SPACE</b> ジャンプ　 <b>SHIFT</b> ブレーキ　 <b>X</b> 丸呑み'
       toastUntil=0;write('toast','')
       break
@@ -91,9 +101,9 @@ function events(event,value,pt,r){
     case 'spawn':view.snap=true;break
     case 'spark':view.spark(value,pt);break
     case 'banner':
-      if(value.startsWith('ROLL!')&&r.world===0)value='↑ で右上へ　旗の間を進もう'
+      if(value.startsWith('ROLL!'))value=courses[r.world].hint||(r.world===0?'↑ で右上へ　旗の間を進もう':value)
       write('notice',value)
-      messageUntil=r.time+(r.phase==='play'?2.25:1.29)
+      messageUntil=r.time+(r.phase==='land'?3:r.phase==='play'?2.25:1.29)
       break
     case 'toast':
       if(value==='GULP READY!')value+=$('touch').offsetWidth?'　右の GULP':'　[X] で丸呑み'
@@ -111,11 +121,11 @@ function events(event,value,pt,r){
     case 'win':{
       state='win';sound.setMode('win',2)
       $('hud').hidden=true;$('tools').hidden=true
-      $('flash').style.opacity=0
+      write('finishMessage',r.practice?'練習プレイ完走！':courses.length+'の島をめぐって、ただいま！')
       const m=Math.floor(r.runTime/60),s=String(Math.floor(r.runTime%60)).padStart(2,'0')
       write('total',digits(r.score))
       $('details').innerHTML='タイム '+m+'分'+s+'秒　クリアボーナス +'+r.bonus+'<br>丸呑み '+r.eaten+'体　アイテム '+r.collected+'個'
-      if(r.score>best){best=r.score;save('score',best);write('record',digits(best));$('details').innerHTML+='<br>★ NEW HI-SCORE ★'}
+      if(!r.practice&&r.score>best){best=r.score;save('score',best);write('record',digits(best));$('details').innerHTML+='<br>★ NEW HI-SCORE ★'}
       modal('result');break
     }
   }
@@ -125,32 +135,12 @@ function hud(){
   const r=game,ready=r.charge===100
   write('score',digits(r.score))
   for(let i=0;i<4;i++)$('hearts').children[i].classList.toggle('lost',i>=r.hp)
-  $('progress').style.width=(100*r.progress)+'%'
+  $('progress').style.width=(100*clamp(r.progress))+'%'
   $('charge').style.width=r.charge+'%'
   $('hud').classList.toggle('charged',ready)
   $('bite').classList.toggle('hot',ready)
   write('powerText',ready?'READY':r.charge+'%')
-  if(r.flying){
-    $('altTrack').firstElementChild.style.bottom=(clamp(r.p.y/6)*100)+'%'
-    write('altValue',r.p.y.toFixed(1))
-    const next=r.level.walls.find(w=>w.s>r.p.s-.6)
-    const warn=$('alert'),safe=$('safe')
-    warn.hidden=safe.hidden=true
-    if(next&&next.s-r.p.s<17&&r.phase==='play'){
-      const {kind,k}=next
-      const rise=kind==='low'
-      if(kind!=='side'){
-        safe.hidden=false
-        safe.style.bottom=rise?(k+.2)/6*100+'%':'0'
-        safe.style.height=(rise?6-k-.2:k-.2)/6*100+'%'
-      }
-      const danger=kind==='side'?r.p.x*k>-.5:rise?r.p.y<k+.36:r.p.y>k-.36
-      if(danger){
-        warn.hidden=false
-        write('alert',kind==='side'?(k>0?'← 左へ':'右へ →'):rise?'↑ 上昇':'↓ 下降')
-      }
-    }
-  }
+  showAltitude(r,view)
   if(r.time>messageUntil)write('notice','')
   if(r.time>toastUntil)write('toast','')
   if(ready&&r.target&&r.phase==='play'){
@@ -160,6 +150,7 @@ function hud(){
 }
 function click(id,fn){$(id).onclick=()=>{sound.unlock();sound.fx('tick');fn();$(id).blur()}}
 click('start',launch);click('again',launch)
+click('select',()=>{state='select';selectPort(0);modal('atlas')})
 click('how',info);click('info',info);click('closeHelp',back)
 click('pause',()=>pause(true));click('resume',()=>pause(false))
 click('reload',()=>location.reload())
@@ -184,9 +175,17 @@ window.addEventListener('keydown',e=>{
   if(e.target.tagName==='BUTTON'&&['Enter','Space'].includes(k)&&state!=='game')return
   if(['Space','Enter','ArrowUp','ArrowDown','ArrowRight','ArrowLeft'].includes(k))e.preventDefault()
   if(e.repeat)return
+  if(state==='select'&&k.startsWith('Arrow')){
+    if($('ports').contains(e.target))e.target.blur()
+    const columns=getComputedStyle($('ports')).gridTemplateColumns.split(' ').length
+    selectPort(({ArrowLeft:-1,ArrowRight:1,ArrowUp:-columns,ArrowDown:columns})[k])
+    sound.fx('tick')
+    return
+  }
   if(k==='KeyM')return $('audio').click()
   if(k==='Escape'||k==='KeyP')return back()
   if(k==='Enter'||k==='Space'){
+    if(state==='select')return $('rollStart').click()
     if(state==='title'||state==='win')return launch()
     if(state==='pause'||state.endsWith('Help'))return back()
   }

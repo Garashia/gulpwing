@@ -1,4 +1,6 @@
 import {island,airway,clamp,courses} from './levels.js'
+import {installMachines,stepMachines,resetMachines,grip} from './gimmicks.js'
+import {hitsWall} from './altitude.js'
 import {Quaternion,Vector3} from 'three'
 export const RADIUS=.55
 export const START_YAW=.524
@@ -7,8 +9,16 @@ const {abs,hypot,sin,cos,max,min,PI}=Math
 const smooth=t=>clamp(t)**2*(3-2*clamp(t))
 const distance=(a,b)=>hypot(a.x-b.x,a.s-b.s,a.y-b.y)
 const ease=(a,b,k,d)=>b+(a-b)*Math.exp(-k*d)
+const mix=(a,b,t)=>a+(b-a)*t
+export const TAKEOFF=1.77, APPROACH=1.16, LANDING=.75
+function makeLevel(world,flying){
+  if(flying)return airway(world)
+  const level=island(world)
+  installMachines(level,courses[world].machines)
+  return level
+}
 export class Run{
-  constructor(emit){
+  constructor(emit,start){
     this.emit=emit
     this.time=this.score=this.eaten=this.collected=this.resets=this.charge=this.runTime=0
     this.hp=4
@@ -17,12 +27,25 @@ export class Run{
     this.normal=new Vector3()
     this.distance=new Vector3()
     this.spinStep=new Quaternion()
-    this.load(0,false)
+    this.practice=!!start
+    this.load(start?.world??0,start?.flying??false)
   }
-  load(world,flying){
+  // The destination has an origin in the current map. Render it ahead of the
+  // player, then rebase the camera and player together at the crossing.
+  prepareNext(){
+    if(this.next)return this.next
+    const world=this.world+Number(this.flying),flying=!this.flying
+    if(world>=courses.length)return null
+    const g=this.level.goal
+    const origin=flying?{x:g.x,y:g.h,s:g.s+8}:{x:0,y:0,s:g.s+12}
+    return this.next={world,flying,origin,level:makeLevel(world,flying)}
+  }
+  load(world,flying,entry){
     this.world=world
     this.flying=flying
-    this.level=flying?airway(world):island(world)
+    this.level=entry?.level??makeLevel(world,flying)
+    this.next=null
+    this.shift=entry?.origin
     this.level.enemies.forEach(e=>{e.ox=e.x;e.os=e.s;e.oy=e.y})
     this.orientation.identity()
     this.angularVelocity.set(0,0,0)
@@ -31,11 +54,14 @@ export class Run{
     this.local=this.shotTimer=this.cool=this.hopBuffer=this.coyote=this.inv=this.speedPad=this.toss=this.shake=this.squash=this.progress=0
     this.air=+flying
     this.clearBite();this.target=null;this.bullets=[]
-    this.phase='play'
+    this.phase=entry&&!flying?'land':'play'
+    if(this.phase==='land'){this.p.y=4;this.air=1;this.p.on=false}
+    if(entry&&flying)this.p.vs=this.flightSpeed
     this.hp=min(4,this.hp+1)
     this.signal('load')
     this.signal('banner',flying?'FLY!　↑ 上昇　↓ 下降':'ROLL!　'+courses[world].name)
   }
+  get flightSpeed(){return 8.4+min(this.world,2)*1.24}
   signal(type,value,point=this.p){this.emit(type,value,point,this)}
   fx(name){this.signal('audio',name)}
   sparks(color,pos=this.p){this.signal('spark',color,pos)}
@@ -64,6 +90,7 @@ export class Run{
       const out=this.hp===0
       // Charge was spent on capture. Release the foe before the first reset frame.
       this.clearBite();this.target=null
+      if(!this.flying)resetMachines(this.level)
       this.phase='reset';this.local=0;this.resets++
       if(out){this.hp=4;this.score=max(0,this.score-800)}
       this.signal('toast',out?'再出発！  −800 PTS':'チェックポイントへ')
@@ -89,30 +116,36 @@ export class Run{
       return
     }
     if(this.phase==='launch'){
-      const t=this.local,g=L.goal
-      p.x=ease(p.x,g.x,8,dt);p.s=ease(p.s,g.s,9,dt)+max(0,t-1.05)**2*dt*56
+      const t=this.local,g=L.goal,a=this.departure
+      const u=clamp((t-.48)/(TAKEOFF-.48))
+      const dock=smooth(t/.48)
+      p.x=mix(a.x,g.x,dock)
+      // Cubic trajectory ends at the actual forward speed of this airway.
+      const k=this.flightSpeed*(TAKEOFF-.48)/8
+      p.s=mix(a.s,g.s,dock)+8*u*u*((3-k)+(k-2)*u)
       this.air=smooth((t-.35)/.76)
-      p.y=g.h+.55-.18*sin(clamp(t/.32)*PI)+2.8*smooth((t-.31)/.76)+.36*sin(clamp((t-.3)/1.23)*PI)
+      p.y=mix(a.y,g.h+RADIUS,dock)-.18*sin(clamp(t/.32)*PI)+(3-RADIUS)*smooth((t-.31)/.76)+.36*sin(clamp((t-.3)/1.23)*PI)
       if(!this.ignited&&t>.52){this.ignited=true;this.fx('launch');this.sparks(0x66faff)}
-      if(t>1.77)this.load(this.world,true)
+      if(t>=TAKEOFF)this.load(this.world,true,this.prepareNext())
       return
     }
     if(this.phase==='arrive'){
-      p.x=ease(p.x,0,4,dt);p.s+=dt*8
-      p.y=ease(p.y,4.1,3,dt)
-      if(this.local>1.16){
-        if(this.world===2){
-          const bonus=max(0,Math.ceil(300-this.runTime)*10)+this.hp*250
+      const u=clamp(this.local/APPROACH),a=this.departure
+      p.x=mix(a.x,0,smooth(u));p.y=mix(a.y,4,smooth(u))
+      p.s=mix(a.s,L.goal.s+12,smooth(u))+this.flightSpeed*APPROACH*u*(1-u)**2
+      if(this.local>=APPROACH){
+        if(this.world===courses.length-1){
+          const bonus=this.practice?0:max(0,Math.ceil(100*courses.length-this.runTime)*10)+this.hp*250
           this.score+=bonus;this.bonus=bonus
           this.phase='win';this.fx('win');this.signal('win')
-        }else{this.load(this.world+1,false);this.phase='land';this.p.y=4;this.air=1;this.p.on=false}
+        }else this.load(this.world+1,false,this.prepareNext())
       }
       return
     }
     if(this.phase==='land'){
-      this.air=1-smooth(this.local/.67)
-      p.y=.55+3.45*(1-clamp(this.local/.75)**2)
-      if(this.local>.75){this.phase='play';p.on=true;this.fx('land');this.squash=.32;this.sparks(0xffffff)}
+      this.air=1-smooth(this.local/LANDING)
+      p.y=4-(4-RADIUS)*clamp(this.local/LANDING)**2
+      if(this.local>=LANDING){this.phase='play';p.on=true;this.fx('land');this.squash=.32;this.sparks(0xffffff)}
       return
     }
     if(this.phase!=='play')return
@@ -126,12 +159,14 @@ export class Run{
     if(this.bite)return
     const g=L.goal
     if(!this.flying&&abs(p.x-g.x)<2.36&&p.s>g.s-1.08&&p.y>g.h-.4){
+      this.departure={...p}
       this.phase='launch';this.ignited=false;this.local=0;p.vx=p.vs=p.vy=0
       this.add(1000);this.fx('goal');this.sparks(0xffdf31);this.signal('banner','TAKE OFF!')
       this.progress=1
     }else if(this.flying&&p.s>=g.s){
+      this.departure={...p}
       this.phase='arrive';this.local=0;this.add(1500);this.fx('goal');this.sparks(0x5cffff)
-      this.signal('banner','ISLAND 0'+(this.world+1)+'  CLEAR!')
+      this.signal('banner','ISLAND '+String(this.world+1).padStart(2,'0')+'  CLEAR!')
     }
   }
   spin(dx,dy,ds,grounded,dt){
@@ -160,8 +195,10 @@ export class Run{
     let {x,y,brake}=input
     const speed=brake?2.25:this.speedPad?10.4:6.9
     const response=this.toss?.36:!p.on?2.9:brake?18:hypot(x,y)>.09?5:5.9
-    p.vx=ease(p.vx,x*speed,response,dt);p.vs=ease(p.vs,y*speed,response,dt)
+    const friction=grip(L,p)
+    p.vx=ease(p.vx,x*speed,response*friction,dt);p.vs=ease(p.vs,y*speed,response*friction,dt)
     if(p.on)p.vs-=(L.cell(p.x,p.s)?.slope||0)*19*dt
+    stepMachines(this,dt)
     const oldX=p.x,oldY=p.y,oldS=p.s,wasOn=p.on
     p.x+=dt*p.vx;p.s+=dt*p.vs
     for(const rail of L.rails){
@@ -204,7 +241,7 @@ export class Run{
     for(const a of L.segments){
       const d=clamp((p.x-a.x)*a.dx+(p.s-a.s)*a.ds,0,a.len)
       const dist=hypot(p.x-a.x-a.dx*d,p.s-a.s-a.ds*d)
-      if(dist<shortest){shortest=dist;this.progress=(a.offset+d)/L.total}
+      if(dist<shortest){shortest=dist;this.progress=(a.offset+d*(a.scale??1))/L.total}
     }
   }
   fly(dt,input){
@@ -212,7 +249,7 @@ export class Run{
     p.vx=ease(p.vx,input.x*8.5,9,dt)
     p.vy=ease(p.vy,input.y*6.9,10,dt)
     p.x=clamp(p.x+p.vx*dt,-5.45,5.45);p.y=clamp(p.y+p.vy*dt,.8,5.9)
-    p.vs=8.4+this.world*1.24;p.s+=dt*p.vs
+    p.vs=this.flightSpeed;p.s+=dt*p.vs
     this.progress=clamp(p.s/L.length)
     if(input.fire&&!this.shotTimer&&!this.bite){
       this.bullets.push({x:p.x,y:p.y,s:p.s+1})
@@ -225,7 +262,7 @@ export class Run{
     }
     for(const w of L.walls){
       if(abs(w.s-p.s)>.61||w.hit)continue
-      if(w.kind==='low'?p.y<w.k+.18:w.kind==='high'?p.y>w.k-.19:p.x*w.k>-.34){
+      if(hitsWall(p,w)){
         w.hit=true;this.hit()
       }else if(w.s<=p.s&&!w.passed){
         w.passed=true
@@ -239,7 +276,7 @@ export class Run{
     this.target=null
     for(const e of this.level.enemies){
       if(e.gone||e.caught)continue
-      const offset=sin(this.time*(1.59+this.world*.22)+e.phase)*e.amp
+      const offset=sin(this.time*(1.59+min(this.world,2)*.22)+e.phase)*e.amp
       e.x=e.ox+(e.along?0:offset);e.s=e.os+(e.along?offset:0)
       e.y=e.oy+sin(this.time*4+e.phase)*.09
       const d=distance(e,p)

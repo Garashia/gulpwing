@@ -80,8 +80,12 @@ export class Sound {
 
   setMode(mode, world = 0) {
     if (mode === this.mode && world === this.world) return
+    const playing = m => m === 'roll' || m === 'fly'
+    const crossing = playing(this.mode) && playing(mode)
     this.mode = mode
     this.world = world
+    // Change tempo and instruments on the next scheduled sixteenth note.
+    if (crossing) return
     this.step = 0
     this.next = (this.ctx?.currentTime || 0) + (mode === 'win' ? 1.3 : .12)
   }
