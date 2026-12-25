@@ -40,6 +40,8 @@ export class Sound {
     this.mode = 'menu'
     this.world = this.step = this.next = 0
     this.last = {}
+    this.levels = [1,1]
+    this.hurry = false
   }
 
   unlock() {
@@ -52,11 +54,15 @@ export class Sound {
       const master = this.master = c.createGain()
       master.gain.value = this.silent || this.paused ? 0 : .8
       master.connect(c.destination)
+      // Music and effects have a bus, and a volume, of their own.
+      this.bgm = c.createGain();this.se = c.createGain()
+      this.bgm.connect(master);this.se.connect(master)
+      this.volume()
       const bus = pan => {
-        if (!c.createStereoPanner) return master
+        if (!c.createStereoPanner) return this.bgm
         const p = c.createStereoPanner()
         p.pan.value = pan
-        p.connect(master)
+        p.connect(this.bgm)
         return p
       }
       this.left = bus(-.38)
@@ -90,6 +96,14 @@ export class Sound {
     this.next = (this.ctx?.currentTime || 0) + (mode === 'win' ? 1.3 : .12)
   }
 
+  // Steps from 0 to 10. A square curve sounds even to the ear; 7 and 8 are 1.
+  volume(bgm, se) {
+    if (bgm != null) this.levels = [(bgm/7)**2, (se/8)**2]
+    if (!this.ctx) return
+    this.bgm.gain.value = this.levels[0]
+    this.se.gain.value = this.levels[1]
+  }
+
   mute(value) { this.silent = !!value; this.sync() }
   pause(value) { this.paused = !!value; this.sync() }
   sync() {
@@ -99,7 +113,7 @@ export class Sound {
   }
 
   // Negative frequencies select filtered noise.
-  voice(t, type, f, seconds, amplitude, to = f, out = this.master, attack = .004) {
+  voice(t, type, f, seconds, amplitude, to = f, out = this.bgm, attack = .004) {
     const c = this.ctx, env = c.createGain(), end = t + seconds
     let src, pitch
     if (f > 0) {
@@ -136,7 +150,8 @@ export class Sound {
     this.next = Math.max(now + .005, this.next)
     const fast = this.mode === 'fly', calm = this.mode === 'menu' || this.mode === 'win'
     const w = this.world % 3
-    const dt = 15 / ((fast ? 144 : calm ? 103 : 118) + w*4)
+    // Running out of time, or facing the robot, pushes the tempo.
+    const dt = 15 / (((fast ? 144 : calm ? 103 : 118) + w*4) * (this.hurry && !calm ? 1.22 : 1))
     const order = (fast ? ['CDCA','DCAC','CBDA'] : ['ABAD','BADA','DABC'])[w]
     this.delay.delayTime.value = dt * 3
     while (this.next < now + .12) {
@@ -180,9 +195,9 @@ export class Sound {
   fx(name, count = 0) {
     if (!this.ctx || this.silent || this.paused) return
     const now = this.ctx.currentTime
-    if (now - this.last[name] < (name === 'shoot' ? .078 : .035)) return
+    if (now - this.last[name] < ({shoot:.078,clang:.07,enemyShot:.09,stamp:.12}[name] || .035)) return
     this.last[name] = now
-    const v = (f,to,d,a,offset=0,type=this.reed) => this.voice(now+offset,type,f,d,a,to)
+    const v = (f,to,d,a,offset=0,type=this.reed) => this.voice(now+offset,type,f,d,a,to,this.se)
     const chime = (notes, gap=.07, len=.34, volume=.14) =>
       notes.forEach((n,i) => v(hz(n),hz(n),len,volume,i*gap,this.flute))
     switch (name) {
@@ -207,6 +222,17 @@ export class Sound {
       case 'shoot': v(850,196,.096,.066,0,'triangle'); break
       case 'boom': v(-2950,-110,.35,.26,0,'lowpass'); v(120,33,.32,.19,0,'sine'); break
       case 'ring': chime([81,86,93],.052,.3,.10); break
+      case 'pipe': v(220,1250,.5,.13,0,'sine'); v(-900,-4200,.5,.12,0,'bandpass'); break
+      case 'charge': v(120,520,.5,.13); v(180,780,.5,.08,.04,'square'); break
+      case 'clack': v(1900,900,.05,.16,0,'triangle'); v(-2600,-700,.07,.14,0,'bandpass'); break
+      case 'stamp': v(96,34,.24,.24,0,'sine'); v(-700,-90,.2,.2,0,'lowpass'); v(1400,700,.05,.05,.01,'square'); break
+      case 'enemyShot': v(430,150,.14,.075,0,'square'); break
+      case 'clang': v(1250,1180,.09,.06,0,'square'); v(1810,1700,.12,.05,0,'triangle'); break
+      case 'alarm': for (const i of [0,1,2]) { v(620,930,.2,.11,i*.3,'square'); v(310,465,.2,.08,i*.3) } break
+      case 'missile': v(-600,-3600,.42,.13,0,'bandpass'); v(210,640,.36,.07); break
+      case 'fuel': chime([67,74,79,86],.045,.2,.1); break
+      case 'clock': chime([79,84,88,91],.05,.3,.12); break
+      case 'tock': v(1500,1400,.045,.09,0,'triangle'); v(750,700,.06,.06,0,'triangle'); break
       case 'win': chime([62,69,74,78,81,78,81,86],.132,.72); chime([50,57,62,66,69,66,69,74],.132,.78,.105); break
     }
   }

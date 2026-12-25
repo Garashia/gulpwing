@@ -343,17 +343,217 @@ function drone(parent) {
   blades.position.y=.434;
   return t=>{blades.rotation.y=t*24};
 }
+// A polished black marble. Its motion decides the roll, like the hero's.
+function steelie(parent) {
+  const ball=group(parent);
+  batch(ball,'steelie',({egg,pin})=>{
+    egg(0x2b2f45,[0,0,0],[RADIUS,RADIUS,RADIUS],[],24,1.5);
+    pin(0x8d9bc4,[0,0,0],RADIUS*1.012,RADIUS*1.012,.07,[],32);
+    for(const s of sides){
+      pin(red,[0,s*(RADIUS-.02),0],.17,.2,.06,s>0?[]:[pi,0,0],16);
+      pin(cream,[0,s*(RADIUS+.012),0],.09,.1,.03,s>0?[]:[pi,0,0],12);
+    }
+  });
+  const step=new T.Quaternion(),axis=new T.Vector3();
+  let x,s;
+  return (t,e)=>{
+    if(!e)return;
+    parent.rotation.set(0,0,0);parent.position.y=0;
+    if(x!==undefined){
+      const dx=e.x-x,ds=e.s-s,d=Math.hypot(dx,ds);
+      if(d>1e-5&&d<2)ball.quaternion.premultiply(step.setFromAxisAngle(axis.set(-ds/d,0,-dx/d),d/RADIUS));
+    }
+    x=e.x;s=e.s;
+  };
+}
+// All spring and teeth: it stretches in the air and folds on the ground.
+function hopper(parent) {
+  const coils=batch(parent,'coils',({pin})=>{
+    for(let i=0;i<4;i++) pin(i%2?0x1d9b4c:0x7bf05c,[0,-.4+i*.13,0],.31,.35,.09,[],14);
+  });
+  const head=batch(parent,'hopper head',tool=>{
+    const {egg,pin}=tool;
+    egg(0x46d95a,[0,.16,0],[.4,.31,.4],[],16,.35);
+    egg(ink,[0,.1,.23],[.31,.13,.19],[],14,0);
+    for(let i=-2;i<=2;i++){
+      pin(cream,[i*.105,.17,.385-abs(i)*.03],.045,0,.1,[],5);
+      pin(cream,[i*.105,.03,.385-abs(i)*.03],0,.045,.09,[],5);
+    }
+    for(const s of sides){
+      egg(white,[s*.17,.43,.13],[.13,.14,.12],[],12,.1);
+      egg(ink,[s*.17,.44,.235],[.062,.075,.035],[],10,0);
+    }
+  });
+  return (t,e)=>{
+    parent.rotation.set(-.2,.5,0);parent.position.y=0;
+    const air=e?.b?sin(min(1,e.t/.46)*pi):0,squish=e?.squish||0;
+    coils.scale.y=1+.75*air-.45*squish;
+    head.position.y=.34*air-.2*squish;
+  };
+}
+function missile(parent) {
+  const flame=batch(parent,'missile',({pin,slab,egg})=>{
+    pin(cream,[0,0,0],.17,.17,.62,[-pi/2,0,0],12);
+    pin(red,[0,0,.42],.17,.02,.26,[-pi/2,0,0],12);
+    pin(navy,[0,0,-.33],.12,.15,.1,[-pi/2,0,0],12);
+    for(let i=0;i<4;i++) slab(red,[[.1,-.32],[.36,-.4],[.36,-.24],[.1,-.05]],[0,0,0],.05,[-pi/2,0,i*pi/2]);
+    egg(0xffd83c,[0,0,-.46],[.11,.11,.2],[],8,0);
+  });
+  return (t,e)=>{
+    const up=e&&e.life>5.9&&!e.back&&e.y<7&&e.move?.name==='rocket';
+    parent.position.y=0;
+    parent.rotation.set(up?-pi/2:0,e?.back?pi:0,t*5);
+    flame.scale.setScalar(1+.05*sin(t*40));
+  };
+}
 export function foe(kind=0) {
   const root=new T.Group(), mask=group(root);
-  const motion=[urchin,imp,drone][kind](mask);
-  const rate=[4.3,6.5,5.8][kind];
-  function animate(t=0) {
-    const beat=rate*t;
-    mask.rotation.order='YXZ';
-    mask.rotation.set(-.397+.064*cos(beat),.518+.145*sin(.56*beat),.122*sin(beat*.69));
-    mask.position.y=.033*sin(beat);
-    motion(t);
+  const motion=[urchin,imp,drone,steelie,hopper,missile][kind](mask);
+  const rate=[4.3,6.5,5.8,1,1,1][kind];
+  function animate(t=0,e) {
+    if(kind<3){
+      const beat=rate*t;
+      mask.rotation.order='YXZ';
+      mask.rotation.set(-.397+.064*cos(beat),.518+.145*sin(.56*beat),.122*sin(beat*.69));
+      mask.position.y=.033*sin(beat);
+    }
+    motion(t,e);
   }
   animate();
+  return {root,animate};
+}
+
+// Ground installations of the airborne stages. The origin is the runway floor.
+const works={
+  tank(p){
+    batch(p,'fuel tank',({pin,box})=>{
+      box(navy,[0,.08,0],[1.7,.16,1.5]);
+      pin(0x1fa35a,[0,.72,0],.66,.66,1.12,[],18);
+      pin(0x8dffa6,[0,1.32,0],.5,.66,.12,[],18);
+      pin(cream,[0,.95,0],.675,.675,.16,[],18);
+      pin(0x0e6b3c,[0,.34,0],.675,.675,.1,[],18);
+      box(gold,[0,.7,.66],[.34,.5,.08]);
+      box(navy,[0,.78,.71],[.2,.2,.04]);
+      box(red,[.52,1.45,0],[.12,.24,.12]);
+    });
+  },
+  turret(p){
+    batch(p,'turret base',({pin,box})=>{
+      box(navy,[0,.09,0],[1.6,.18,1.6]);
+      pin(0x7a4bd0,[0,.42,0],.5,.72,.5,[],8);
+      pin(gold,[0,.7,0],.52,.52,.08,[],16);
+    });
+    const gun=batch(p,'turret gun',({egg,pin,box})=>{
+      egg(0xff5a3c,[0,0,0],[.48,.42,.48],[],16,.3);
+      for(const s of sides) pin(navy,[s*.16,.08,.55],.075,.09,.75,[pi/2-.25,0,0],10);
+      box(0xfff06a,[0,.24,.3],[.5,.1,.1]);
+    });
+    gun.position.y=.92;
+    return (t,q,pilot)=>{if(pilot)gun.rotation.y=Math.atan2(pilot.x-q.x,q.s-pilot.s)};
+  },
+  silo(p){
+    batch(p,'silo',({pin,box})=>{
+      box(navy,[0,.1,0],[1.8,.2,1.8]);
+      pin(0x5a6fa8,[0,.32,0],.66,.8,.3,[],16);
+      pin(ink,[0,.48,0],.5,.5,.04,[],16);
+      for(let i=0;i<8;i++) box(i%2?gold:navy,[.73*cos(i*pi/4),.36,.73*sin(i*pi/4)],[.2,.24,.2],[0,-i*pi/4,0]);
+    });
+    const round=batch(p,'silo missile',({pin})=>{
+      pin(cream,[0,.3,0],.2,.2,.6,[],12);
+      pin(red,[0,.72,0],.02,.2,.28,[],12);
+    });
+    return (t,q)=>{round.visible=!q.fired;round.position.y=.2+.05*sin(t*8)};
+  },
+  radar(p){
+    batch(p,'radar base',({pin,box})=>{
+      box(navy,[0,.1,0],[1.5,.2,1.5]);
+      pin(cream,[0,.55,0],.24,.46,.8,[],10);
+      pin(red,[0,.55,0],.33,.37,.16,[],10);
+    });
+    const dish=batch(p,'radar dish',({pin,egg,box})=>{
+      pin(0xbfe4ff,[0,.42,.08],.78,.2,.26,[1.1,0,0],18);
+      pin(0x3278a0,[0,.45,.13],.62,.16,.22,[1.1,0,0],18);
+      box(gold,[0,.62,.42],[.07,.07,.6],[-.5,0,0]);
+      egg(red,[0,.78,.66],[.12,.12,.12],[],10,.3);
+    });
+    dish.position.y=.9;
+    return t=>{dish.rotation.y=sin(t*1.1)*1.2};
+  }
+};
+export function installation(kind) {
+  const root=new T.Group(),body=group(root);
+  const motion=works[kind](body);
+  const wreck=batch(root,'wreck',({pin,box})=>{
+    pin(ink,[0,.03,0],.7,.8,.06,[],10);
+    for(let i=0;i<5;i++) box(i%2?0x5b4a56:0x392c3f,[.4*cos(i*2.1),.13,.4*sin(i*2.1)],[.3,.18,.24],[i,i*.7,0]);
+  });
+  function animate(t,q,pilot) {
+    body.visible=!q.gone;wreck.visible=!!q.gone;
+    if(!q.gone)motion?.(t,q,pilot);
+  }
+  return {root,animate};
+}
+
+// The guardian of the fortress. Its chest opens while the core can be hurt.
+export function robot() {
+  const root=new T.Group(),body=group(root);
+  const legs=sides.map(s=>{
+    const leg=batch(body,'leg '+s,({box,pin})=>{
+      box(navy,[0,.18,.12],[.86,.36,1.3]);
+      box(red,[0,.4,.16],[.7,.14,1]);
+      box(0x7b8ac2,[0,.98,0],[.46,1.1,.5]);
+      box(navy,[0,.98,.26],[.3,.8,.06]);
+      pin(gold,[0,1.55,0],.3,.3,.62,[0,0,pi/2],14);
+    });
+    leg.position.x=s*.72;
+    return leg;
+  });
+  const torso=group(body);
+  batch(torso,'torso',({box,pin,egg})=>{
+    box(0x5a69ad,[0,1.86,0],[1.9,.5,1]);
+    box(0x8fa0dc,[0,2.95,-.12],[2.7,1.8,1.1]);
+    box(navy,[0,2.82,.44],[1.62,1.32,.12]);
+    for(const s of sides){
+      box(red,[s*1.14,3.3,.42],[.5,.7,.16]);
+      box(gold,[s*1.14,2.52,.42],[.5,.16,.14]);
+      pin(navy,[s*1.55,3.35,-.1],.44,.44,.5,[0,0,pi/2],14);
+      box(0x7b8ac2,[s*1.85,2.9,.02],[.5,1.1,.62]);
+      box(red,[s*1.85,3.42,.36],[.62,.62,1]);
+      pin(ink,[s*1.85,3.42,.9],.22,.24,.1,[pi/2,0,0],14);
+      pin(cream,[s*1.85,3.42,.95],.05,.16,.18,[pi/2,0,0],10);
+    }
+    box(0x8fa0dc,[0,4.18,-.05],[1.05,.72,.86]);
+    box(ink,[0,4.2,.4],[.86,.3,.08]);
+    pin(gold,[-.62,4.4,-.05],.06,.09,.7);
+    pin(gold,[.62,4.4,-.05],.06,.09,.7);
+    egg(red,[-.62,4.78,-.05],[.12,.12,.12]);
+    egg(red,[.62,4.78,-.05],[.12,.12,.12]);
+  });
+  const eye=batch(torso,'visor',({box})=>{box(0xff4040,[0,0,0],[.34,.15,.05]);box(white,[0,.02,.02],[.16,.06,.04]);});
+  eye.position.set(0,4.2,.46);
+  const core=batch(torso,'core',({egg,pin})=>{
+    pin(gold,[0,0,0],.6,.62,.1,[pi/2,0,0],20);
+    egg(0x35efff,[0,0,.05],[.46,.46,.24],[],18,.9);
+  });
+  core.position.set(0,2.8,.5);
+  const lids=sides.map(s=>{
+    const lid=batch(torso,'lid '+s,({box})=>{
+      box(0x46529a,[s*.36,0,0],[.72,1.2,.12]);
+      box(gold,[s*.08,0,.05],[.1,1.1,.06]);
+    });
+    lid.position.set(0,2.8,.62);
+    return lid;
+  });
+  function animate(t,b,open) {
+    const stride=b.t*4;
+    legs.forEach((m,i)=>{m.position.y=.24*max(0,sin(stride+i*pi));m.position.z=.2*cos(stride+i*pi)});
+    torso.position.y=.06*sin(stride*2);
+    torso.rotation.y=.1*sin(b.t*.9);
+    lids.forEach((m,i)=>{m.position.x=sides[i]*.74*open;m.visible=open<.96});
+    core.scale.setScalar((.9+.1*sin(t*12))*(b.flash?1.25:1));
+    eye.position.x=.25*sin(t*3);
+    body.visible=!b.flash||Math.floor(t*40)%2===0;
+    if(b.gone)body.scale.setScalar(max(.01,1-(t-b.since)*1.6));
+  }
   return {root,animate};
 }

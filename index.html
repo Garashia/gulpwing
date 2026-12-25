@@ -10,7 +10,7 @@
 <meta property="og:image" content="https://garashia.github.io/gulpwing/assets/skyway.webp">
 <link rel="icon" href="./assets/icon.svg">
 <link rel="preload" href="./assets/skyway.webp" as="image">
-<link rel="stylesheet" href="./style.css?v=4">
+<link rel="stylesheet" href="./style.css?v=5">
 </head>
 <body>
 <svg xmlns="http://www.w3.org/2000/svg" style="display:none">
@@ -21,6 +21,8 @@
 <symbol id="play" viewBox="0 0 18 18"><path fill="currentColor" d="M3 1H6V3H10V5H13V7H16V11H13V13H10V15H6V17H3Z"/></symbol>
 <symbol id="controller" viewBox="0 0 26 18"><path fill="currentColor" fill-rule="evenodd" d="M4 1H22V3H24V6H25V15H23V17H19L16 14H10L7 17H3V15H1V6H2V3H4ZM6 5V7H4V9H6V11H8V9H10V7H8V5ZM18 5V8H21V5ZM14 8V11H17V8Z"/></symbol>
 <symbol id="cup" viewBox="0 0 18 16"><path fill="#ffab23" d="M3 0h12v1h3v6h-2v2h-3V7h3V3h-2v5h-2v2h-2v3h3v1h1v2H4v-2h1v-1h3v-3H6V8H4V3H2v4h3v2H2V7H0V1h3Z"/><path fill="#ffe947" d="M3 0h12v2h-1v5h-2v2H6V7H4V2H3ZM5 13h8v2H5Z"/><path fill="#ffffc4" d="M5 1h2v5H5Z"/></symbol>
+<symbol id="medal" viewBox="0 0 16 16"><path fill="currentColor" d="M7 0h2v2h1v3h5v1h1v1h-2v2h-2v2h1v4h-1v1h-1v-1H9v-1H7v1H5v1H4v-1H3v-4h1V9H2V7H0V6h1V5h5V2h1Z"/><path fill="#fff" opacity=".75" d="M7 2h1v3H6V6H3V5h4Z"/></symbol>
+<symbol id="gear" viewBox="0 0 16 16"><path fill="currentColor" fill-rule="evenodd" d="M6 0h4v2h1v1h1V2h2v2h-1v1h1v1h2v4h-2v1h-1v1h1v2h-2v-1h-1v1h-1v2H6v-2H5v-1H4v1H2v-2h1v-1H2v-1H0V6h2V5h1V4H2V2h2v1h1V2h1ZM6 6v4h4V6Z"/></symbol>
 <symbol id="heart" viewBox="0 0 16 14"><path fill="currentColor" d="M2 0H6V2H10V0H14V2H16V7H14V9H12V11H10V13H9V14H7V13H6V11H4V9H2V7H0V2H2Z"/><path fill="#fff" opacity=".8" d="M2 2H5V4H4V5H2Z"/></symbol>
 </svg>
 <main>
@@ -31,16 +33,20 @@
  <div class="record"><svg><use href="#cup"/></svg><div>HI-SCORE <b id="record">000000</b></div></div>
  <div id="menu">
    <h1 id="logo" aria-label="GULPWING ガルプウィング"><span>ガルプウィング</span></h1>
-   <button id="start" class="mainBtn"><svg><use href="#play"/></svg>GAME START</button>
+   <button id="resumeRun" class="mainBtn" hidden><svg><use href="#play"/></svg><span>つづきから<small id="resumeStage"></small></span></button>
+   <button id="start" class="mainBtn"><svg><use href="#play"/></svg><span>GAME START</span></button>
    <div class="menuLinks">
    <button id="select" class="subBtn"><svg viewBox="0 0 24 20"><path fill="#7cffff" d="M1 2h6v6H1zm8 0h6v6H9zm8 0h6v6h-6zM1 11h6v6H1zm8 0h6v6H9zm8 0h6v6h-6z"/></svg>ステージ選択</button>
    <button id="how" class="subBtn"><svg><use href="#controller"/></svg>あそびかた</button>
+   <button id="options" class="subBtn"><svg><use href="#gear"/></svg>設定</button>
    </div>
  </div>
 </section>
 <section id="hud" hidden>
  <div class="scoreBox plate"><div class="scoreline"><small>SCORE</small><b id="score">000000</b></div><div id="hearts"></div></div>
  <div class="stage plate"><div><strong id="stageNo"></strong><b id="stageName"></b></div><div class="track"><div id="progress"></div></div></div>
+ <div id="gauge" class="plate"><span id="gaugeName">TIME</span><b id="gaugeValue"></b><div class="track"><div id="gaugeFill"></div></div></div>
+ <div id="armour" class="plate" hidden><div><b>要塞ロボ</b><span id="armourTip"></span></div><div class="track"><div id="armourFill"></div></div></div>
  <div class="power plate"><div><span class="face"></span><b>GULP</b><strong id="powerText">0%</strong></div><div class="track"><div id="charge"></div></div></div>
  <div id="alt" class="plate" hidden>
    <b>高度</b>
@@ -54,14 +60,19 @@
    <div class="plumb"></div><div class="foot"></div>
    <div id="readout"><div aria-hidden="true">ALT <b id="altLabel"></b></div><div id="alert" hidden></div></div>
  </div>
+ <div id="radarBox" class="plate"><div><span id="radarName">MAP</span><span id="radarNote"></span></div><canvas id="radar" aria-hidden="true"></canvas></div>
+ <div id="compass" hidden><i></i></div>
+ <div id="tip" role="status"></div>
+ <div id="clear" hidden><b id="clearTitle"></b><div id="clearMedals"></div><div id="clearBonus"></div></div>
  <div id="guide"></div>
  <div id="notice" role="status"></div>
  <div id="toast"></div>
  <div id="marker"><i></i></div>
  <div id="popups"></div>
+ <div id="flash"></div>
  <div id="touch">
    <div id="pad"><div id="stick"></div></div>
-   <div class="actions"><button id="bite">GULP</button><button id="jump">JUMP</button></div>
+   <div class="actions"><button id="brake">BRAKE</button><button id="bite">GULP</button><button id="jump">JUMP</button></div>
  </div>
 </section>
 <div id="tools">
@@ -74,33 +85,45 @@
    <h2>STAGE SELECT</h2>
    <div id="ports" role="group" aria-label="島を選択"></div>
    <div class="preview">
-     <svg id="portMap" class="route" aria-label="地上コースの概略図" role="img"></svg>
+     <canvas id="portMap" aria-label="選んだ島の地図" role="img"></canvas>
      <div aria-live="polite">
-       <h3 id="portName"></h3><div id="airName"></div>
-       <div id="portInfo"></div><div id="portHint"></div>
+       <h3 id="portName"></h3>
+       <div id="portHint"></div>
+       <div id="portInfo"></div>
      </div>
    </div>
-   <div class="startPair"><button class="mainBtn" id="rollStart">地上から</button><button class="mainBtn" id="flyStart">空路から</button></div>
-   <div class="returnRow"><button class="subBtn home">戻る</button><small>練習プレイはハイスコア対象外です</small></div>
+   <div class="startPair">
+     <button class="mainBtn" id="rollStart"><span>地上から<small><span id="rollMedals" class="medals"></span><span id="rollTime"></span></small></span></button>
+     <button class="mainBtn" id="flyStart"><span>空路から<small><span id="flyMedals" class="medals"></span><span id="flyTime"></span></small></span></button>
+   </div>
+   <div class="airline"><span id="airName"></span><span id="airInfo"></span></div>
+   <div class="returnRow"><button class="subBtn back">戻る</button><small>練習はハイスコア対象外。メダルとタイムは残ります</small></div>
  </article>
  <article id="manual" hidden>
    <h2>あそびかた</h2>
-   <div class="lesson"><span>01</span><div><h3>島を転がり、ゲートをめざす</h3>矢印キー / WASD で移動。↑ は画面の右上へ、→ は右下へ進みます。スペースでジャンプ、Shift でブレーキ。ピンクの床は自動ジャンプ台。</div></div>
-   <div class="lesson"><span>02</span><div><h3>飛行機に変形して空路へ</h3>左右で旋回、上下で昇降。機体左の ALT は今の高度。「↑ +1.3」ならあと1.3上昇しよう。高度計の緑の帯が壁やビームを通れる高さです。スペース長押しで連射。</div></div>
+   <div class="lesson"><span>01</span><div><h3>時間内にゲートへころがれ</h3>矢印 / WASD で移動。最初は ↑ が画面の右上、→ が右下です（設定で変更できます）。スペースでジャンプ、Shift でブレーキ。残った TIME は次の島へ持ちこせます。</div></div>
+   <div class="lesson"><span>02</span><div><h3>飛行機に変形して要塞を抜けろ</h3>左右で旋回、上下で昇降、スペース長押しで連射。GATE SCOPE に、かべの穴と自機の位置が正面から映ります。緑のタンクを撃つと FUEL が回復します。</div></div>
    <div class="lesson"><span>03</span><div><h3>ゲージ満タンで丸呑み</h3>金のクリスタルやリングを集め、照準が出たら X で敵を1体丸呑み。ハートが1つ回復します。</div></div>
-   <p>タッチ操作は左のスティックと右のボタン。<br>12の島と12の空路を渡るとクリア！</p>
-   <button class="mainBtn" id="closeHelp">OK</button>
+   <div class="lesson"><span>04</span><div><h3>1ステージに3つのメダル</h3>アイテム8割以上、ノーダメージ、そして地上は速さ、空は基地の破壊。近道やパイプを探してみよう。</div></div>
+   <p>ゲームパッド：A ジャンプ・射撃 / X 丸呑み / L・R ブレーキ<br>タッチ：左のスティックと右のボタン</p>
+   <button class="mainBtn back" id="closeHelp">OK</button>
+ </article>
+ <article id="settings" hidden>
+   <h2>設定</h2>
+   <div id="optionRows"></div>
+   <button class="mainBtn back">OK</button>
  </article>
  <article id="pauseMenu" hidden><h2>PAUSE</h2>
- <div id="pauseRoute"><svg id="positionMap" class="route" aria-label="コースと現在地" role="img"></svg><div id="routeTip"></div></div>
+ <div id="pauseRoute"><canvas id="positionMap" aria-label="コースと現在地" role="img"></canvas><div id="routeTip"></div></div>
  <button class="mainBtn" id="resume">つづける</button>
- <button class="subBtn" id="info">あそびかた</button>
+ <button class="subBtn" id="retry">このステージをやりなおす</button>
+ <div class="pair"><button class="subBtn" id="pauseOptions">設定</button><button class="subBtn" id="info">あそびかた</button></div>
  <button class="subBtn home">タイトルへ</button></article>
- <article id="result" hidden><h2>ALL CLEAR!</h2><h3 id="finishMessage"></h3><div id="total"></div><div id="details"></div>
+ <article id="result" hidden><h2>ALL CLEAR!</h2><h3 id="finishMessage"></h3><div id="rank"></div><div id="total"></div><div id="details"></div>
  <button class="mainBtn" id="again">もう一度あそぶ</button><button class="subBtn home">タイトルへ</button></article>
  <article id="error" hidden><h2>CANVAS</h2><p>描画を開始できませんでした。Canvas が利用できるブラウザで開いてください。</p><button class="mainBtn" id="reload">再読み込み</button></article>
 </div>
 </main>
-<script src="./gulpwing.js?v=4" defer></script>
+<script src="./gulpwing.js?v=5" defer></script>
 </body>
 </html>
