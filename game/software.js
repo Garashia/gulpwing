@@ -1,6 +1,6 @@
 // Orthographic CPU rasterizer for browsers which cannot create a WebGL 2
 // context. Consumes the same Three.js camera, transforms and geometry.
-import {Matrix4, Matrix3, Frustum} from 'three'
+import {Matrix4, Matrix3, Frustum, GreaterDepth} from 'three'
 const {min,max,ceil,floor}=Math
 const gamma=new Uint8ClampedArray(4096)
 for(let i=0;i<gamma.length;i++){
@@ -34,14 +34,17 @@ export class SoftwareRenderer{
     this.frustum.setFromProjectionMatrix(this.vp)
     this.depth.fill(1)
     this.pixels.fill(0)
-    const translucent=[],sprites=[]
+    const solid=[],translucent=[],sprites=[]
     scene.traverseVisible(node=>{
       if(node.isSprite){sprites.push(node);return}
       if(!node.isMesh||!this.frustum.intersectsObject(node))return
       if(node.material.opacity<1){
         if(node.material.opacity>.18)translucent.push(node)
-      }else this.draw(node)
+      }else solid.push(node)
     })
+    // The sort is stable: only the marble and its silhouette leave tree order.
+    solid.sort((a,b)=>a.renderOrder-b.renderOrder)
+    for(const node of solid)this.draw(node)
     for(const node of translucent)this.draw(node)
     this.ctx.putImageData(this.frame,0,0)
     this.ctx.globalCompositeOperation='lighter'
@@ -72,7 +75,7 @@ export class SoftwareRenderer{
       v[i+2]=m[2]*x+m[6]*y+m[10]*z+m[14]
     }
     const count=idx?idx.length:pos.length/3,base=mat.color
-    const depth=this.depth,pixels=this.pixels,alpha=mat.opacity
+    const depth=this.depth,pixels=this.pixels,alpha=mat.opacity,behind=mat.depthFunc===GreaterDepth
     let cr=base.r,cg=base.g,cb=base.b
     for(let j=0;j<count;j+=3){
       let a=(idx?idx[j]:j)*3,b=(idx?idx[j+1]:j+1)*3,c=(idx?idx[j+2]:j+2)*3
@@ -105,8 +108,8 @@ export class SoftwareRenderer{
         const l=max(0,ceil(min(x1,x2))),r=min(width,ceil(max(x1,x2)))
         let z=az+zx*(l-ax)+zy*(y-ay)
         for(let k=y*width+l,end=y*width+r;k<end;k++,z+=zx){
-          if(z>=depth[k])continue
-          depth[k]=z
+          if(behind?z<=depth[k]||depth[k]===1:z>=depth[k])continue
+          if(!behind)depth[k]=z
           if(alpha===1)pixels[k]=color
           else{
             const old=pixels[k],a=alpha,b=1-alpha

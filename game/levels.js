@@ -1,79 +1,134 @@
 // The s axis points north, in the opposite direction to Three's Z.
-// Every marked straight connects two flat corners via an optional incline.
+// Every leg connects two flat pads via an optional incline along either axis.
 import {courses} from './courses.js'
-export {courses}
-export const clamp=(n,l=0,h=1)=>Math.max(l,Math.min(h,n))
-export const key=(x,s)=>Math.round(x)+100*Math.round(s)
-export function island(world){
-  const level=courses[world], cells=new Map(), gems=[], pads=[], turns=[], rails=[], checks=[], segments=[]
-  const cell=(x,s)=>cells.get(key(x,s))
-  const floor=(x,s)=>{
-    const c=cell(x,s)
-    return c ? c.h+(s-c.s)*c.slope : -99
-  }
-  // Stamp level junctions after the slopes so repeated lanes share the same seam.
-  let total=0
-  level.path.slice(1).forEach(([xx,ss,hh],i)=>{
-    const [x,s,h]=level.path[i], len=Math.abs(xx-x)+Math.abs(ss-s)
-    const dx=(xx-x)/len,ds=(ss-s)/len,r=level.widths[i]>>1
-    const gap=level.gaps.find(g=>g[0]===i)
-    const rise=(hh-h)/(len-5)
-    segments.push({x,s,dx,ds,len,width:level.widths[i],offset:total})
-    total+=len
-    turns.push({x,s,h,dx,ds})
-    if(level.checks.includes(i))checks.push({x,s,h})
-    for(let j=0;j<=len;j++){
-      const cx=x+dx*j,cs=s+ds*j
-      if(gap && j>=gap[1]&&j<gap[1]+gap[2])continue
-      const y=h+clamp((j-2.5)/(len-5))*(hh-h)
-      const slope=j>2&&j<len-2?rise*ds:0
-      for(let k=-r;k<=r;k++){
-        const tx=cx+ds*k,ts=cs+dx*k
-        cells.set(key(tx,ts),{x:tx,s:ts,h:y,slope})
-      }
-      if(gap && j===gap[1]-2)pads.push({x:cx,s:cs,dx,ds,y,r,spring:true})
-      else if(level.boost.some(([a,b])=>a===cx&&b===cs))pads.push({x:cx,s:cs,dx,ds,y,r})
-      if(j>=2&&j<len-1 && (j%2===0||i===0&&j===3) && !level.enemies.some(([a,b])=>Math.hypot(cx-a,cs-b)<1.05))gems.push({x:cx,s:cs,y:y+.68})
-    }
-    // A striped crash barrier catches momentum at the outside of turns.
-    rails.push({x:xx+dx*2.38,s:ss+ds*2.38,h:hh,dx,ds,r:2.5})
-  })
-  level.path.forEach(([x,s,h],i)=>{
-    for(let a=-2;a<=2;a++)for(let b=-2;b<=2;b++)
-      cells.set(key(x+a,s+b),{x:x+a,s:s+b,h,slope:0})
-    if(!i)rails.push({x,s:s-2.38,h,dx:0,ds:-1,r:2.5})
-  })
-  // Bridge progress interpolates between the two junctions on the main path.
-  // Both ends meet flat lanes. Keep their edge cells intact for shared physics.
-  for(const [entry,exit,x,width] of level.bridges||[]){
-    const a=segments[entry],b=segments[exit]
-    const at=leg=>leg.offset+Math.abs(x-leg.x)
-    const len=b.s-a.s,low=floor(x,a.s),high=floor(x,b.s),rise=(high-low)/(len-5)
-    segments.push({x,s:a.s,dx:0,ds:1,width,len,offset:at(a),scale:(at(b)-at(a))/len})
-    turns.push({x,s:a.s,h:low,dx:0,ds:1,shortcut:true},{x,s:b.s,h:high,dx:b.dx,ds:0,shortcut:true})
-    for(let j=1;j<len;j++){
-      const s=a.s+j,h=low+clamp(j-2.5,0,len-5)*rise
-      const slope=j>2&&j<len-2?rise:0
-      for(let k=-(width>>1);k<=width>>1;k++){
-        if(!cell(x+k,s))cells.set(key(x+k,s),{x:x+k,s,h,slope,shortcut:true})
-      }
-      if(j>2&&j<len-2&&j%3===0)gems.push({x,s,y:h+.68})
-    }
-  }
-  const [x,s,h]=level.path.at(-1)
-  const enemies=level.enemies.map(([x,s,amp,kind,along=0],i)=>({x,s,y:floor(x,s)+.57,amp,kind,along,phase:i*1.9}))
-  return {cells,cell,floor,gems,pads,rails,checks,turns,enemies,segments,total,goal:{x,s,h}}
+import {Terrain,clamp,room,mound,ramp,waveDeck} from './terrain.js'
+import {fortify} from './fortress.js'
+import {rival} from './rivals.js'
+export {courses,clamp}
+export {key} from './terrain.js'
+const {abs,min,max,hypot}=Math
+
+const stamps={room,mound,ramp,wave:waveDeck,
+  cut(t,x0,s0,x1,s1,h){for(let x=x0;x<=x1;x++)for(let s=s0;s<=s1;s++)t.remove(x,s,h??t.floor(x,s))},
+  flat(t,x0,s0,x1,s1,h,tag){for(let x=x0;x<=x1;x++)for(let s=s0;s<=s1;s++)t.put(x,s,()=>h,{room:true,...tag})}
 }
+
+export function island(world){
+  const level=courses[world],land=new Terrain()
+  const gems=[],pads=[],turns=[],rails=[],checks=[],segments=[],wishes=[]
+  let total=0
+  // Lay one route. Branches keep the ground they start and end on.
+  function lay({path,widths,gaps=[],canal=[],icy=[],gold},main){
+    const nodes=path.map(([x,s,h,r=2])=>({x,s,h:h??land.floor(x,s),r}))
+    const branch=main?0:nodes.slice(1).reduce((n,b,i)=>n+abs(b.x-nodes[i].x)+abs(b.s-nodes[i].s),0)
+    const from=main?0:along(nodes[0]),scale=main?1:(along(nodes.at(-1))-from)/branch
+    const stamp=(x,s,height,tag)=>{
+      if(main||!land.at(x,s,height(x,s)))land.put(x,s,height,tag)
+    }
+    let offset=0
+    nodes.slice(1).forEach((b,i)=>{
+      const a=nodes[i],len=abs(b.x-a.x)+abs(b.s-a.s),dx=(b.x-a.x)/len,ds=(b.s-a.s)/len
+      const half=widths[i]>>1,cuts=gaps.filter(g=>g[0]===i),depth=canal.find(c=>c[0]===i)?.[1]||0
+      const slack=len-a.r-b.r-1,tag={shortcut:gold,ice:icy.includes(i)}
+      const height=(x,s)=>{
+        const j=(x-a.x)*dx+(s-a.s)*ds,k=((x-a.x)*ds-(s-a.s)*dx)/(half||1)
+        const bank=clamp(min(j-a.r-.5,len-b.r-.5-j)/3)
+        return a.h+(b.h-a.h)*clamp((j-a.r-.5)/slack)+depth*bank*k*k
+      }
+      segments.push({x:a.x,s:a.s,h:a.h,rise:(b.h-a.h)/len,dx,ds,len,width:widths[i],offset:from+offset*scale,scale})
+      turns.push({x:a.x,s:a.s,h:a.h,dx,ds,shortcut:gold})
+      for(let j=0;j<=len;j++){
+        const cx=a.x+dx*j,cs=a.s+ds*j
+        if(cuts.some(g=>j>=g[1]&&j<g[1]+g[2]))continue
+        const h=height(cx,cs)
+        for(let k=-half;k<=half;k++)stamp(cx+ds*k,cs-dx*k,height,tag)
+        const cut=cuts.find(g=>j===g[1]-2)
+        if(cut){
+          // A gap on a climb ends higher than it starts. Throw hard enough to
+          // clear the far edge even when the player lets go of the stick.
+          const far=2+cut[2],rise=height(a.x+dx*(j+far),a.s+ds*(j+far))-h,t=(far+.04)/7.55
+          pads.push({x:cx,s:cs,dx,ds,h,r:half,spring:true,vy:max(9.5,(rise+.3)/t+12.25*t)})
+        }
+        else if(main&&level.boost.some(([x,s])=>x===cx&&s===cs)&&!pads.some(q=>q.x===cx&&q.s===cs))pads.push({x:cx,s:cs,dx,ds,h,r:half})
+        const every=gold?j%3===0&&j>2&&j<len-2:j>=2&&j<len-1&&(j%2===0||main&&i===0&&j===3)
+        if(every)wishes.push({x:cx,s:cs,h})
+      }
+      if(main)rails.push({x:b.x+dx*(b.r+.38),s:b.s+ds*(b.r+.38),h:b.h,dx,ds,r:b.r+.5})
+      offset+=len
+    })
+    nodes.forEach(({x,s,h,r},i)=>{
+      if(!main&&(!i||i===nodes.length-1))return
+      for(let a=-r;a<=r;a++)for(let b=-r;b<=r;b++)stamp(x+a,s+b,()=>h,gold&&{shortcut:true})
+      if(main&&level.checks.includes(i))checks.push({x,s,h,r:max(2,r)})
+    })
+    if(main)total=offset
+    return nodes
+  }
+  // Nearest point of the main road, as a distance from its start.
+  function along({x,s}){
+    let best=Infinity,at=0
+    for(const a of segments.filter(a=>a.main)){
+      const d=clamp((x-a.x)*a.dx+(s-a.s)*a.ds,0,a.len),gap=hypot(x-a.x-a.dx*d,s-a.s-a.ds*d)
+      if(gap<best){best=gap;at=a.offset+d}
+    }
+    return at
+  }
+  const route=lay(level,true)
+  for(const a of segments)a.main=true
+  const start=route[0]
+  rails.push({x:0,s:-start.r-.38,h:start.h,dx:0,ds:-1,r:start.r+.5})
+  for(const [kind,...args] of level.areas||[])stamps[kind](land,...args)
+  for(const branch of level.branches||[])lay(branch,false)
+  for(const lift of level.lifts||[])land.addLift(lift)
+  land.tick(0)
+  // Barriers only close off the open sea, never a room or a branch beyond them.
+  const walls=rails.filter(r=>{
+    for(let k=-r.r+.5;k<=r.r-.5;k++)if(land.at(r.x+.62*r.dx+k*r.ds,r.s+.62*r.ds-k*r.dx,r.h))return false
+    return true
+  })
+  for(const q of pads){
+    const c=land.at(q.x,q.s,q.h)
+    q.y=c?c.h:q.h
+  }
+  // Respawn on top of whatever was stamped over a checkpoint.
+  for(const c of checks)c.h=land.at(c.x,c.s,c.h)?.h??c.h
+  for(const [x,s,h] of level.clocks||[]){
+    const y=land.floor(x,s,h)
+    gems.push({x,s,y:y+.68,time:10})
+  }
+  for(const [x,s,h] of level.gems||[])wishes.push({x,s,h:h??land.floor(x,s),chosen:true})
+  for(const c of land.tiles())if(c.gem)wishes.push({...c,chosen:true})
+  for(const {x,s,h,chosen} of wishes){
+    const c=land.at(x,s,h)
+    if(!c||c.blink!==undefined||c.wave||!chosen&&(c.wall||c.ledge||abs(c.h-h)>.6))continue
+    if(gems.some(g=>g.x===x&&g.s===s&&abs(g.y-c.h)<2))continue
+    if(!chosen&&level.enemies.some(([a,b])=>hypot(x-a,s-b)<1.05))continue
+    gems.push({x,s,y:c.h+.68})
+  }
+  const enemies=level.enemies.map(([x,s,amp,kind,along=0,h],i)=>({x,s,y:land.floor(x,s,h)+.57,amp,kind,along,phase:i*1.9,move:rival[kind]}))
+  const pipes=(level.pipes||[]).map(points=>({points:points.map(([x,s,h])=>({x,s,y:h}))}))
+  const cannons=(level.cannons||[]).map(([x,s,tx,ts])=>({x,s,y:land.floor(x,s),to:{x:tx,s:ts,y:land.floor(tx,ts)}}))
+  const {x,s,h}=route.at(-1)
+  return Object.assign(land,{gems,pads,rails:walls,checks,turns,enemies,segments,total,route,pipes,cannons,goal:{x,s,h}})
+}
+
 export function airway(world){
-  const level=courses[world], rings=[],enemies=[],walls=[],length=level.length
+  const level=courses[world],rings=[],enemies=[],walls=[],length=level.length
   let px=0,py=3,ps=0
-  for(const [s,x,y,kind,k] of level.gates){
-    rings.push({x:(px+x)/2,y:(py+y)/2,s:(ps+s)/2},{x,y,s:s-2.2})
-    walls.push({s,kind,k})
+  // Rings between two gates give way to those placed by hand in the open sky.
+  const placed=level.rings||[]
+  for(const [s,x,y,kind,k,move] of level.gates){
+    const half=(ps+s)/2
+    if(!placed.some(([at])=>abs(at-half)<8))rings.push({x:(px+x)/2,y:(py+y)/2,s:half})
+    rings.push({x,y,s:s-2.2})
+    walls.push({s,kind,k,move})
     enemies.push({x,y,s:s+7,amp:1.36,along:0,phase:s,kind:1+((s+world)%2)})
-    if(world>0||s>75)enemies.push({x:x>0?-3:3,y:6-y,s:s+12,amp:1,along:0,phase:s,kind:2})
     px=x;py=y;ps=s
   }
+  const air={rings,enemies,walls,length,goal:{x:0,s:length,h:0},open:level.open||[]}
   rings.push({x:0,y:3,s:length-6})
-  return {rings,enemies,walls,length,goal:{x:0,s:length,h:0}}
+  for(const [s,x,y] of placed)rings.push({x,y,s})
+  rings.sort((a,b)=>a.s-b.s)
+  fortify(air,level,world)
+  return air
 }

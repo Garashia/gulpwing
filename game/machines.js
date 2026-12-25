@@ -1,8 +1,8 @@
 // The local x axis runs across the lane. Positive s follows the arrows.
 // Every independently animated part has its own disposable, batched mesh.
-import {pulse,piston} from './gimmicks.js'
+import {pulse,piston,press,shiver,suction,slimeAt} from './gimmicks.js'
 const ink=0x192252, white=0xfff5dd, gold=0xffca2b, rose=0xff385e, mint=0x73ffae
-const {sin,cos,PI,sign}=Math
+const {sin,cos,PI,sign,abs,max}=Math
 
 function drum(b,c,r,y,h,x=0,slope=0){
   const point=(a,z)=>[x+r*cos(a),z-slope*r*sin(a),r*sin(a)]
@@ -18,8 +18,9 @@ export function drawMachines(root,L,Shapes){
   for(const m of L.machines){
     const {x,s,dx,ds,width:w,kind,offset}=m
     const base=new Shapes()
-    const height=v=>L.floor(x+dx*v,s+ds*v)
-    const slope=v=>L.cell(x+dx*v,s+ds*v).slope*ds
+    // Sample the storey this machine stands on.
+    const height=v=>{const h=L.floor(x+dx*v,s+ds*v,m.y+1.2);return h<-50?m.y:h}
+    const slope=v=>{const g=L.probe(x+dx*v,s+ds*v,m.y+1.2);return g.slope*ds+g.kx*dx}
     const yaw=Math.atan2(-dx,ds)
     function position(mesh,u,v,h){
       mesh.position.set(x+u*ds+v*dx,h,-s+u*dx-v*ds)
@@ -95,7 +96,62 @@ export function drawMachines(root,L,Shapes){
         shutter.visible=m.open<1
         green.visible=m.open===1
         bar.visible=m.hold>0
-        bar.scale.x=m.hold/(m.key?4:1.6)
+        bar.scale.x=m.hold/m.seconds
+      })
+    }else if(kind==='press'){
+      for(const v of [-.55,0,.55])stripe(v?ink:0x5b2030,0,v,w-.06,.56,.012)
+      for(let u=-(w-1)/2;u<w/2;u++)for(const v of [-.62,.62])base.box(gold,u,height(v)+.03,v,.5,.02,.2)
+      for(const side of [-1,1]){
+        base.box(ink,side*(w/2+.3),m.y+1.75,0,.36,3.7,.8)
+        for(let i=0;i<4;i++)base.box(i%2?gold:ink,side*(w/2+.3),m.y+.4+i*.9,-.42,.38,.42,.06)
+      }
+      base.box(ink,0,m.y+3.72,0,w+1,.3,.9)
+      base.box(rose,0,m.y+3.74,-.46,w+.6,.14,.06)
+      const head=new Shapes()
+      head.box(0x7d8ac0,0,.55,0,w,.9,1.18)
+      head.box(ink,0,.06,0,w+.02,.14,1.22)
+      for(let i=0;i<2*w;i++)head.box(i%2?gold:ink,(i+.5-w)*.5,.36,-.6,.5,.3,.04)
+      for(const u of [-w/4,w/4])head.box(0xc9d3f5,u,1.7,0,.3,1.6,.3)
+      const mesh=part(head,0,0,m.y)
+      animate.push(t=>{position(mesh,shiver(m,t),0,m.y+press(m,t))})
+    }else if(kind==='vacuum'){
+      const side=sign(offset),end=side*(w/2+.75)
+      for(const v of [-1,0,1])tile(0x15606f,v)
+      base.box(ink,end,m.y+.62,0,.9,1.24,2.3)
+      base.box(0x2aa7a0,end+side*.1,m.y+1.3,0,.9,.3,2)
+      base.box(gold,end-side*.42,m.y+.62,0,.14,1.16,2.36)
+      base.box(0x071030,end-side*.5,m.y+.6,0,.06,.86,1.9)
+      for(let i=-2;i<=2;i++)base.box(0x9fc6d8,end-side*.55,m.y+.6,i*.42,.04,.9,.07)
+      const flow=new Shapes()
+      for(const v of [-.95,0,.95])for(let u=0;u<w;u+=1.1)flow.arrow(0xa8fff4,side*(u-w/2+.4),0,v,side,0,.42)
+      const wind=part(flow,0,0,m.y)
+      animate.push(t=>{
+        const pull=suction(m,t)
+        wind.visible=pull>.1
+        position(wind,side*((t*4)%1.1-.55),0,m.y+.06+.03*sin(t*20))
+      })
+    }else if(kind==='slime'){
+      const drift=abs(m.phase)+.9
+      // Stains mark everywhere the puddle can crawl to.
+      for(let v=Math.round(-drift);v<=drift;v++)for(let u=-(w-1)/2;u<w/2;u++){
+        const c=L.at(Math.round(x+ds*u+dx*v),Math.round(s-dx*u+ds*v),m.y)
+        if(!c||c.kx||c.slope)continue
+        base.box(0x6fc93c,u+.12*sin(u*7+v),c.h+.008,v,.42,.004,.3)
+        base.box(0x4c9d34,u-.2,c.h+.006,v+.24*cos(v*5+u),.2,.004,.16)
+      }
+      const blob=new Shapes()
+      drum(blob,0x2c8f22,.98,.02,.1)
+      drum(blob,0x7df03f,.86,.05,.16)
+      drum(blob,0xd6ff7a,.4,.2,.05,-.22)
+      const drop=new Shapes()
+      drum(drop,0xb9ff5c,.16,0,.14)
+      const puddle=part(blob),bubble=part(drop)
+      animate.push(t=>{
+        const [u,v]=slimeAt(m,t),h=height(v),k=.07*sin(t*5)
+        position(puddle,u,v,h);puddle.scale.set(1+k,1,1-k)
+        const b=(t*1.4)%1
+        position(bubble,u+.3*cos(t),v+.3*sin(t*1.7),h+.18+b*.5)
+        bubble.scale.setScalar(max(.01,sin(b*PI)))
       })
     }else if(kind==='pulse'){
       tile(0x7028bc,0)
