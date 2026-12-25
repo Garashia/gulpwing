@@ -199,8 +199,8 @@ article p{margin:1em 0 0;padding:.9em 0 0;border-top:2px dashed #679dd2;line-hei
 .medals{display:inline-flex;gap:.15em}
 .medals svg,#clearMedals svg,#rank svg{width:1.25em;height:1.25em;color:#5b6ba6}
 .medals .won,#clearMedals .won svg,#rank svg{color:#ffb21e;filter:drop-shadow(0 1px #93350b)}
-/* The report keeps clear of the runway, which fills the middle and the right. */
-#clear{position:absolute;left:var(--gap);top:calc(var(--edge) + 4.7em);text-align:center;background:linear-gradient(#10276ff2,#0b174bf2);border:2px solid #fff3a6;border-radius:1em;padding:.55em 1em .65em;box-shadow:0 0 0 3px #0a1745,0 6px 0 2px #0a1745;white-space:nowrap}
+/* The report fits between the altimeter and the runway. */
+#clear{position:absolute;left:calc(var(--gap) + 6em);top:calc(var(--edge) + 4.7em);text-align:center;background:linear-gradient(#10276ff2,#0b174bf2);border:2px solid #fff3a6;border-radius:1em;padding:.55em 1em .65em;box-shadow:0 0 0 3px #0a1745,0 6px 0 2px #0a1745;white-space:nowrap}
 #clear.show{animation:drop .3s cubic-bezier(.2,.85,.44,1.35) backwards}
 @keyframes popIn{from{transform:scale(0) rotate(-40deg);opacity:0}}
 @keyframes drop{from{transform:scale(.8);opacity:0}}
