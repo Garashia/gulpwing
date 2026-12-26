@@ -36,6 +36,8 @@ export function landmarks({g,at,scale,ratio},L){
   pin(g,at(0,0,0),r*1.25,'#7eff7d')
   pin(g,at(L.goal.x,L.goal.s,L.goal.h),r*1.35,'#ff4e62')
 }
+// A campaign earns up to three medals on each island and three on each airway.
+export const rank=n=>{const all=courses.length*6;return n>=.85*all?'S':n>=.65*all?'A':n>=.4*all?'B':'C'}
 export function medals(box,id){
   const got=store.records[id]?.[0]||[]
   box.innerHTML=[0,1,2].map(i=>'<svg class="'+(got[i]?'won':'')+'"><use href="#medal"/></svg>').join('')

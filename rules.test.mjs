@@ -8,7 +8,7 @@ import {BOSS_GAP,exposed} from './game/fortress.js'
 import {toGround} from './game/input.js'
 import {lessons,upcoming,tutor} from './game/hints.js'
 import {store,settings} from './game/settings.js'
-import {pilot} from './pilot.mjs'
+import {pilot} from './game/pilot.js'
 
 const dt=1/120,idle={x:0,y:0}
 const airways=courses.map((_,world)=>new Run(()=>{},{world,flying:true}).level)

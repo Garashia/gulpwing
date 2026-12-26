@@ -149,6 +149,11 @@ export class View{
       if(m.userData.ownMaterial)m.material.dispose()
     })
   }
+  // Forget every sector on screen before a jump to somewhere unrelated.
+  reset(){
+    for(const s of [this.previous,this.current,this.preview])this.discard(s)
+    this.previous=this.current=this.preview=null
+  }
   load(run){
     this.discard(this.previous)
     this.previous=null

@@ -4,7 +4,7 @@ import {Run, RADIUS} from './game/run.js'
 import {courses} from './game/levels.js'
 import {press,suction,slimeAt} from './game/gimmicks.js'
 import {BLINK,STAIR,LEDGE,Terrain,room,swell} from './game/terrain.js'
-import {plan,pilot} from './pilot.mjs'
+import {plan,pilot} from './game/pilot.js'
 
 const dt=1/120, idle={x:0,y:0}
 

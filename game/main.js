@@ -1,4 +1,4 @@
-import {atlas,chart,landmarks,survey} from './atlas.js'
+import {atlas,chart,landmarks,survey,rank} from './atlas.js'
 import {brand} from './brand.js'
 import {Run} from './run.js'
 import {courses,clamp} from './levels.js'
@@ -9,20 +9,29 @@ import {instruments} from './hud.js'
 import {controls} from './input.js'
 import {tutor} from './hints.js'
 import {settings,store,settingsPanel} from './settings.js'
+import {cinema} from './theater.js'
 
 const $=id=>document.getElementById(id)
 const sound=new Sound()
 // Screens stack on top of the title or the game, so “back” always works.
-const dialogs=[],openers=[],firstButton={atlas:'rollStart',manual:'closeHelp',pauseMenu:'resume',result:'again',error:'reload'}
+const dialogs=[],openers=[],firstButton={atlas:'rollStart',manual:'closeHelp',pauseMenu:'resume',result:'again',finale:'replay',error:'reload'}
 let best=store.best,muted=store.muted,game,view,state='title',device='',checkpoint=null
 let messageUntil=0,toastUntil=0,elapsed=0,lastTime=0
 const digits=n=>String(n).padStart(6,'0')
 const write=(id,text)=>{if($(id).textContent!==text)$(id).textContent=text}
 const icon=(id,ref)=>$(id).querySelector('use').setAttribute('href','#'+ref)
 const playing=()=>state==='game'&&!dialogs.length
+const watching=()=>state==='movie'
 const showAltitude=flightHUD($,write),panel=instruments($,write),hint=tutor()
 const selectPort=atlas($,launch,sound)
 const input=controls($,{playing,menu,device:use})
+const movie=cinema($,{
+  sound,click,events,open,close:title,
+  busy:()=>panel.busy,
+  draw:dt=>{view.draw(game,dt);hud()},
+  // Nothing from before a jump stays on screen.
+  forget:()=>{view.reset();panel.reset();$('popups').replaceChildren()}
+})
 settingsPanel($('optionRows'),key=>{
   sound.volume(settings.bgm,settings.se)
   if(key==='steer')guide()
@@ -55,6 +64,7 @@ function open(id){
 }
 function title(){
   input.clear();game=null;state='title'
+  movie.stop();document.body.classList.remove('movie')
   $('hud').hidden=$('pause').hidden=true;$('title').hidden=$('tools').hidden=false
   const saved=store.campaign
   $('resumeRun').hidden=!saved
@@ -85,7 +95,7 @@ function pause(){
   }
 }
 function back(){
-  if(state==='win'||state==='error')return title()
+  if(state==='win'||state==='error'||watching())return title()
   if(!dialogs.length)return pause()
   dialogs.pop()
   if(state==='game'&&!dialogs.length)return resume()
@@ -100,21 +110,36 @@ function retry(){
   else if(checkpoint)launch({...checkpoint,saved:{...checkpoint.saved,runTime:game.runTime,resets:game.resets+1}})
   else launch()
 }
-function launch(start){
+// Leave the title for the playfield, as the player or as an audience.
+function enter(mode){
   input.clear()
   sound.unlock()
   if(!view){
     try{view=new View()}
-    catch(e){console.error(e);state='error';dialogs.length=0;return open('error')}
+    catch(e){console.error(e);state='error';dialogs.length=0;open('error');return false}
   }
-  state='game';dialogs.length=0;show()
+  state=mode;dialogs.length=0;show()
   $('title').hidden=true
-  $('hud').hidden=$('pause').hidden=$('tools').hidden=false
+  $('hud').hidden=$('tools').hidden=false
+  $('pause').hidden=watching()
+  document.body.classList.toggle('movie',watching())
   $('popups').replaceChildren()
+  messageUntil=toastUntil=0;write('notice','');write('toast','');write('tip','')
   sound.fx('start')
   elapsed=0;checkpoint=null
   hint.reset();panel.reset()
+  return true
+}
+function launch(start){
+  if(!enter('game'))return
   game=new Run(events,start)
+  view.draw(game,0);hud()
+  lastTime=performance.now()
+}
+function watch(){
+  if(!enter('movie'))return
+  view.reset()
+  movie.start()
   view.draw(game,0);hud()
   lastTime=performance.now()
 }
@@ -145,8 +170,8 @@ function events(event,value,pt,r){
       write('stageName',r.flying?c.flight:c.name)
       write('jump',r.flying?'FIRE':'JUMP')
       guide()
-      toastUntil=0;write('toast','')
-      if(!r.practice){
+      messageUntil=toastUntil=0;write('notice','');write('toast','')
+      if(!r.practice&&!watching()){
         checkpoint=r.world||r.flying?r.snapshot():null
         if(checkpoint)store.campaign=checkpoint
       }
@@ -157,11 +182,12 @@ function events(event,value,pt,r){
     case 'spark':view.spark(value,pt);break
     case 'hurt':
       $('flash').classList.remove('on');void $('flash').offsetWidth;$('flash').classList.add('on')
-      input.rumble(120,.8)
+      if(!watching())input.rumble(120,.8)
       break
     case 'clear':
-      store.record(value.world+(value.flying?'a':'g'),value.medals,value.seconds)
       panel.clear(value,r)
+      if(watching())break
+      store.record(value.world+(value.flying?'a':'g'),value.medals,value.seconds)
       input.rumble(60,.4)
       break
     case 'banner':
@@ -171,7 +197,7 @@ function events(event,value,pt,r){
       messageUntil=r.time+(r.phase==='land'?3:r.phase==='play'?2.25:1.29)
       break
     case 'toast':
-      if(value==='GULP READY!')value+=device==='touch'?'　右の GULP':'　[X] で丸呑み'
+      if(value==='GULP READY!'&&!watching())value+=device==='touch'?'　右の GULP':'　[X] で丸呑み'
       write('toast',value);toastUntil=r.time+1.6
       break
     case 'points':{
@@ -185,16 +211,17 @@ function events(event,value,pt,r){
     }
     case 'audio':
       sound.fx(value,r.collected)
-      if(value==='boom'||value==='clack')input.rumble(45,.45)
+      if(!watching()&&(value==='boom'||value==='clack'))input.rumble(45,.45)
       break
     case 'win':{
-      state='win';sound.setMode('win',2)
+      sound.setMode('win',2)
       $('hud').hidden=true;$('tools').hidden=true
+      if(watching())return movie.finale(r)
+      state='win'
       write('finishMessage',r.practice?'練習プレイ完走！':courses.length+'の島をめぐって、ただいま！')
       const m=Math.floor(r.runTime/60),s=String(Math.floor(r.runTime%60)).padStart(2,'0'),n=r.medals
-      const all=courses.length*6,rank=n>=.85*all?'S':n>=.65*all?'A':n>=.4*all?'B':'C'
       $('rank').hidden=r.practice
-      $('rank').innerHTML='<b>'+rank+'</b><span><svg><use href="#medal"/></svg>'+n+' / '+all+'</span>'
+      $('rank').innerHTML='<b>'+rank(n)+'</b><span><svg><use href="#medal"/></svg>'+n+' / '+courses.length*6+'</span>'
       write('total',digits(r.score))
       $('details').innerHTML='タイム '+m+'分'+s+'秒　クリアボーナス +'+r.bonus+'<br>丸呑み '+r.eaten+'体　アイテム '+r.collected+'個　やりなおし '+r.resets+'回'
       if(!r.practice){
@@ -216,7 +243,8 @@ function hud(){
   $('bite').classList.toggle('hot',ready)
   write('powerText',ready?'READY':r.charge+'%')
   showAltitude(r,view);panel.frame(r,view)
-  write('tip',panel.busy?'':hint.frame(r))
+  // Hints are for players, and remember what each player has learnt.
+  write('tip',panel.busy||watching()?'':hint.frame(r))
   if(r.time>messageUntil)write('notice','')
   if(r.time>toastUntil)write('toast','')
   sound.hurry=r.phase==='play'&&(r.flying?!!r.level.boss?.on:r.clock<=10)
@@ -235,7 +263,11 @@ function landing(){
 }
 function menu(action){
   if(action==='mute')return $('audio').click()
-  if(action==='back')return back()
+  if(watching()&&!dialogs.length){
+    if(action==='pause')return movie.toggle()
+    if(action!=='back')return movie.menu(action)
+  }
+  if(action==='back'||action==='pause')return back()
   if(playing())return
   document.body.dataset.nav='on'
   const id=dialogs.at(-1),list=choices(),now=document.activeElement,i=list.indexOf(now)
@@ -259,6 +291,7 @@ const steps={left:-1,right:1,up:-1,down:1}
 window.addEventListener('pointerdown',()=>{delete document.body.dataset.nav})
 function click(id,fn){$(id).onclick=()=>{sound.unlock();sound.fx('tick');fn();if(!document.body.dataset.nav)$(id).blur()}}
 click('start',()=>launch());click('again',()=>launch())
+click('watch',watch);click('replay',watch)
 click('resumeRun',()=>launch(store.campaign))
 click('select',()=>{open('atlas');selectPort()})
 click('how',()=>open('manual'));click('info',()=>open('manual'))
@@ -278,12 +311,12 @@ click('full',async()=>{
 document.addEventListener('fullscreenchange',()=>icon('full',document.fullscreenElement?'shrink':'expand'))
 window.addEventListener('blur',()=>{pause();input.clear()})
 window.addEventListener('resize',()=>{
-  if(state==='game'&&game)panel.resize(game)
+  if((state==='game'||watching())&&game)panel.resize(game)
   if(dialogs.at(-1)==='atlas')selectPort()
 })
 document.addEventListener('visibilitychange',()=>{
   if(document.hidden)pause()
-  sound.pause(document.hidden||state==='game'&&dialogs.length>0)
+  sound.pause(document.hidden||state==='game'&&dialogs.length>0||watching()&&movie.paused)
 })
 device=document.body.dataset.device=matchMedia('(pointer:coarse)').matches?'touch':'keys'
 title()
@@ -293,8 +326,10 @@ mainLoop(performance.now())
 function mainLoop(now){
   requestAnimationFrame(mainLoop)
   input.poll(now)
+  const dt=clamp((now-lastTime)/1000,0,.085)
+  if(watching()){lastTime=now;return movie.frame(dt)}
   if(!playing())return
-  const dt=clamp((now-lastTime)/1000,0,.085);lastTime=now
+  lastTime=now
   const command=input.read(game.flying)
   elapsed+=dt
   while(elapsed>=1/120&&state==='game'){

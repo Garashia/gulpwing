@@ -6,7 +6,7 @@ import {hero} from './game/actors.js'
 import {Run,CLOCK,EXTRA} from './game/run.js'
 import {RADIUS} from './game/body.js'
 import {courses} from './game/levels.js'
-import {pilot} from './pilot.mjs'
+import {pilot} from './game/pilot.js'
 
 const mainRoad={route:()=>({avoid:c=>c.shortcut})}
 
