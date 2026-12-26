@@ -1,9 +1,9 @@
-// A test pilot with nothing but the player's own inputs. It plans across the
-// real tiles, follows the plan with a stick, and reads the same clocks a
-// player can see: stamps, lifts and vanishing floors.
-import {press} from './game/gimmicks.js'
-import {opening} from './game/altitude.js'
-import {solid} from './game/terrain.js'
+// A pilot with nothing but the player's own inputs, for the tests and the movie.
+// It plans across the real tiles, follows the plan with a stick, and reads the
+// same clocks a player can see: stamps, lifts and vanishing floors.
+import {press} from './gimmicks.js'
+import {opening} from './altitude.js'
+import {solid} from './terrain.js'
 const {hypot,abs,max,min,sign}=Math
 
 // Dijkstra from the marble to the goal over tiles, springs and optional rides.
@@ -56,6 +56,25 @@ export function plan(level,from,to,{avoid}={}){
     if(c===start)break
   }
   return path
+}
+
+// The stopovers which take the pilot through one branch of an island: its key if
+// a door bars the way, then the spring before its gap or else the middle of its
+// longest leg.
+export function detour(level,{path,gaps}){
+  const legs=path.slice(1).map(([x,s],i)=>({x:(x+path[i][0])/2,s:(s+path[i][1])/2,
+    length:abs(x-path[i][0])+abs(s-path[i][1])}))
+  const middle=legs.reduce((m,l)=>l.length>m.length?l:m)
+  const off=q=>hypot(q.x-middle.x,q.s-middle.s)
+  let spring
+  if(gaps){
+    const [i,d]=gaps[0],[x,s]=path[i],[X,S]=path[i+1]
+    const at={x:x+(d-2)*sign(X-x),s:s+(d-2)*sign(S-s)}
+    spring=level.pads.find(q=>q.spring&&hypot(q.x-at.x,q.s-at.s)<.1)
+  }
+  const stop=spring??[...level.tiles()].reduce((m,q)=>off(q)<off(m)?q:m)
+  const door=level.machines.find(m=>m.kind==='door'&&legs.some(l=>hypot(m.x-l.x,m.s-l.s)<l.length/2))
+  return [door?.key,stop].filter(Boolean).map(({x,s,h,y})=>({x,s,h:h??y}))
 }
 
 export function pilot(options={}){

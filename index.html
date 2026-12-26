@@ -10,7 +10,7 @@
 <meta property="og:image" content="https://garashia.github.io/gulpwing/assets/skyway.webp">
 <link rel="icon" href="./assets/icon.svg">
 <link rel="preload" href="./assets/skyway.webp" as="image">
-<link rel="stylesheet" href="./style.css?v=5">
+<link rel="stylesheet" href="./style.css?v=6">
 </head>
 <body>
 <svg xmlns="http://www.w3.org/2000/svg" style="display:none">
@@ -19,6 +19,10 @@
 <symbol id="expand" viewBox="0 0 24 24"><path d="M3 10V4H9M15 4H21V10M21 14V20H15M9 20H3V14" stroke="currentColor" stroke-width="2.7" fill="none"/></symbol>
 <symbol id="shrink" viewBox="0 0 24 24"><path d="M9 3V9H3M21 9H15V3M15 21V15H21M3 15H9V21" stroke="currentColor" stroke-width="2.7" fill="none"/></symbol>
 <symbol id="play" viewBox="0 0 18 18"><path fill="currentColor" d="M3 1H6V3H10V5H13V7H16V11H13V13H10V15H6V17H3Z"/></symbol>
+<symbol id="film" viewBox="0 0 22 18"><path fill="currentColor" fill-rule="evenodd" d="M1 1h20v16H1ZM3 3v2h2V3Zm0 5v2h2V8Zm0 5v2h2v-2ZM17 3v2h2V3Zm0 5v2h2V8Zm0 5v2h2v-2ZM8 5l7 4-7 4Z"/></symbol>
+<symbol id="halt" viewBox="0 0 18 18"><path fill="currentColor" d="M4 2h4v14H4zM11 2h4v14h-4z"/></symbol>
+<symbol id="back1" viewBox="0 0 18 18"><path fill="currentColor" d="M2 2h3v14H2zM16 2v14L6 9z"/></symbol>
+<symbol id="on1" viewBox="0 0 18 18"><path fill="currentColor" d="M13 2h3v14h-3zM2 2l10 7-10 7z"/></symbol>
 <symbol id="controller" viewBox="0 0 26 18"><path fill="currentColor" fill-rule="evenodd" d="M4 1H22V3H24V6H25V15H23V17H19L16 14H10L7 17H3V15H1V6H2V3H4ZM6 5V7H4V9H6V11H8V9H10V7H8V5ZM18 5V8H21V5ZM14 8V11H17V8Z"/></symbol>
 <symbol id="cup" viewBox="0 0 18 16"><path fill="#ffab23" d="M3 0h12v1h3v6h-2v2h-3V7h3V3h-2v5h-2v2h-2v3h3v1h1v2H4v-2h1v-1h3v-3H6V8H4V3H2v4h3v2H2V7H0V1h3Z"/><path fill="#ffe947" d="M3 0h12v2h-1v5h-2v2H6V7H4V2H3ZM5 13h8v2H5Z"/><path fill="#ffffc4" d="M5 1h2v5H5Z"/></symbol>
 <symbol id="medal" viewBox="0 0 16 16"><path fill="currentColor" d="M7 0h2v2h1v3h5v1h1v1h-2v2h-2v2h1v4h-1v1h-1v-1H9v-1H7v1H5v1H4v-1H3v-4h1V9H2V7H0V6h1V5h5V2h1Z"/><path fill="#fff" opacity=".75" d="M7 2h1v3H6V6H3V5h4Z"/></symbol>
@@ -40,6 +44,7 @@
    <button id="how" class="subBtn"><svg><use href="#controller"/></svg>あそびかた</button>
    <button id="options" class="subBtn"><svg><use href="#gear"/></svg>設定</button>
    </div>
+   <button id="watch" class="subBtn"><svg><use href="#film"/></svg>全12島ムービー</button>
  </div>
 </section>
 <section id="hud" hidden>
@@ -74,6 +79,22 @@
    <div id="pad"><div id="stick"></div></div>
    <div class="actions"><button id="brake">BRAKE</button><button id="bite">GULP</button><button id="jump">JUMP</button></div>
  </div>
+</section>
+<section id="cinema" hidden>
+ <div id="chapter" hidden><small id="chapterNo"></small><b id="chapterName"></b><span id="chapterNote"></span></div>
+ <div id="seeking" class="plate" hidden><b>早送り中…</b><span id="seekName"></span><div class="track"><div id="seekFill"></div></div></div>
+ <div id="deck">
+   <div id="strip" role="group" aria-label="島をえらぶ"></div>
+   <div class="deckRow">
+     <span class="live">AUTO PLAY</span>
+     <button id="reelPrev" aria-label="前へ"><svg><use href="#back1"/></svg></button>
+     <button id="reelPlay" aria-label="一時停止"><svg><use href="#halt"/></svg></button>
+     <button id="reelNext" aria-label="次へ"><svg><use href="#on1"/></svg></button>
+     <button id="reelSpeed" aria-label="再生速度">×1</button>
+     <button id="reelExit">終了</button>
+   </div>
+ </div>
+ <button id="opening" aria-label="オープニングをとばす"><small>GULPWING THE MOVIE</small><b>全12島ノーカット</b><span>録画ではありません。<br>テストボットが、いまこの場で遊びます。</span><em>約12分　2倍速・4倍速もあります</em></button>
 </section>
 <div id="tools">
  <button id="audio" aria-label="サウンド切替"><svg><use href="#speaker"/></svg></button>
@@ -121,9 +142,14 @@
  <button class="subBtn home">タイトルへ</button></article>
  <article id="result" hidden><h2>ALL CLEAR!</h2><h3 id="finishMessage"></h3><div id="rank"></div><div id="total"></div><div id="details"></div>
  <button class="mainBtn" id="again">もう一度あそぶ</button><button class="subBtn home">タイトルへ</button></article>
+ <article id="finale" hidden>
+   <h2>THE END</h2>
+   <div id="rollWindow"><div id="roll"></div></div>
+   <div class="pair"><button class="mainBtn" id="replay">もう一度みる</button><button class="subBtn home">タイトルへ</button></div>
+ </article>
  <article id="error" hidden><h2>CANVAS</h2><p>描画を開始できませんでした。Canvas が利用できるブラウザで開いてください。</p><button class="mainBtn" id="reload">再読み込み</button></article>
 </div>
 </main>
-<script src="./gulpwing.js?v=5" defer></script>
+<script src="./gulpwing.js?v=6" defer></script>
 </body>
 </html>

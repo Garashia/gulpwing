@@ -32,7 +32,8 @@ export function controls($,{playing,menu,device}){
     if(e.repeat&&(playing()||!arrows[k]))return
     device('keys')
     if(k==='KeyM')return menu('mute')
-    if(k==='Escape'||k==='KeyP')return menu('back')
+    if(k==='Escape')return menu('back')
+    if(k==='KeyP')return menu('pause')
     if(!playing()){
       if(arrows[k])menu(arrows[k])
       else if(k==='Enter'||k==='Space')menu('ok')
