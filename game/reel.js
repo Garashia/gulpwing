@@ -1,49 +1,41 @@
-// The movie is no recording: it is the game itself, played from the first island
-// to the finale by the test pilot. The same inputs on the same fixed step give
-// the same film every time, at any speed.
+// The movie is no video: it is the game itself, played from the first island to
+// the finale with inputs worked out beforehand (tools/film.mjs). The same
+// inputs on the same fixed step give the same film every time, at any speed.
 import {Run} from './run.js'
 import {courses} from './levels.js'
-import {pilot,detour} from './pilot.js'
+import {tapes,tricks} from './film.js'
+import {STEP,MACRO,REST,settle,press,unpack} from './tape.js'
 
-// Something worth seeing on each island, besides the main road.
-export const showcase=[
-  null,['pipes',0],['branch',0],['branch',0],['cannons',0],['branch',1],
-  ['branch',1],['cannons',0],['pipes',0],['cannons',0],['branch',0],['branch',0]]
+export {STEP,tricks}
 // An island and its airway are two legs.
 export const LEGS=2*courses.length
-export const STEP=1/120
+const idle={x:0,y:0}
 
 export function reel(emit){
-  let bot,level
   const run=new Run(emit)
-  function cast(){
-    level=run.level
-    if(run.flying)return pilot()
-    const main={avoid:c=>c.shortcut},pick=showcase[run.world]
-    let route=main
-    if(pick){
-      const [kind,i]=pick
-      route=kind==='branch'?{through:detour(level,courses[run.world].branches[i])}:{...main,use:level[kind][i]}
-    }
-    return pilot({route:()=>route})
-  }
+  let leg=-1,n=0,codes
   return {
     run,
     get leg(){return 2*run.world+Number(run.flying)},
     get done(){return run.phase==='win'},
     step(){
-      // A fresh pilot for every map: it remembers nothing from the last one.
-      if(run.level!==level)bot=cast()
-      run.step(STEP,bot(run))
+      // Take-offs and landings need no hands.
+      if(run.phase!=='play')return run.step(STEP,idle)
+      if(leg!==this.leg){
+        leg=this.leg;n=0;codes=unpack(tapes[leg]??'')
+        settle(run)
+      }
+      press(run,codes[n/MACRO|0]??(run.flying?12:REST),n)
+      if(++n%MACRO===0)settle(run)
     },
     // Play on towards the start of a later leg, for at most `ms` at a time.
-    skip(leg,ms=Infinity){
+    skip(target,ms=Infinity){
       const end=performance.now()+ms
-      for(let n=1;this.leg<leg&&!this.done;n++){
+      for(let i=1;this.leg<target&&!this.done;i++){
         this.step()
-        if(n%120===0&&performance.now()>end)break
+        if(i%120===0&&performance.now()>end)break
       }
-      return this.leg>=leg
+      return this.leg>=target
     }
   }
 }

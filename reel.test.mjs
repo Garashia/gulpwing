@@ -1,40 +1,33 @@
-// The movie is played live, so a changed course could leave the pilot stranded
-// in front of an audience. Play all of it here first.
+// The movie replays inputs found beforehand, so any change to a course or to the
+// physics can strand it. Play all of it here; `npm run film` records it anew.
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
-import {reel,showcase,LEGS} from './game/reel.js'
-import {detour} from './game/pilot.js'
+import {reel,tricks,LEGS} from './game/reel.js'
 import {courses} from './game/levels.js'
 
 function screening(film,watch=()=>{}){
   while(!film.done&&film.run.time<1500){film.step();watch(film.run)}
 }
 
-test('The movie reaches the finale without a fall and shows every trick it promises', () => {
-  const rides=courses.map(()=>new Set()), nearest=courses.map(()=>Infinity), cleared=[]
-  let stop
-  const film=reel((event,value,point,run) => {
-    if (event==='load') {
-      const pick=!run.flying && showcase[run.world]
-      // The last stopover of a branch is the branch itself, after any key.
-      stop=pick && pick[0]==='branch' ? detour(run.level,courses[run.world].branches[pick[1]]).at(-1) : null
-    }
-    if (event==='clear') cleared.push(2*value.world+Number(value.flying))
+test('The movie is a perfect run: no hit, no fall and every medal', () => {
+  const cleared=[], rides=courses.map(()=>new Set())
+  let hits=0
+  const film=reel((event,value) => {
+    if (event==='hurt') hits++
+    if (event==='clear') cleared.push(value)
   })
-  screening(film,run => {
-    if (run.flying) return
-    if (run.ride) rides[run.world].add(run.ride.kind)
-    if (stop) nearest[run.world]=Math.min(nearest[run.world],Math.hypot(run.p.x-stop.x,run.p.s-stop.s))
-  })
+  screening(film,run => { if (run.ride) rides[run.world].add(run.ride.kind) })
   assert.ok(film.done,'the movie stopped on leg '+film.leg)
+  assert.equal(hits,0)
   assert.equal(film.run.resets,0)
-  assert.equal(film.run.practice,false)
-  assert.deepEqual(cleared,Array.from({length:LEGS},(_,i) => i))
-  for (const [world,pick] of showcase.entries()) {
-    if (!pick) continue
-    const where='island '+(world+1)
-    if (pick[0]==='branch') assert.ok(nearest[world]<1.2,'the side route is skipped on '+where)
-    else assert.ok(rides[world].has(pick[0]==='pipes'?'pipe':'cannon'),'no ride on '+where)
+  assert.equal(cleared.length,LEGS)
+  for (const v of cleared) assert.deepEqual(v.medals,[true,true,true],'leg '+(v.world+1)+(v.flying?' air':' ground'))
+  assert.equal(film.run.medals,6*courses.length)
+  // The chapter cards only name what the run really does.
+  for (let world=0; world<courses.length; world++) {
+    const trick=tricks[2*world], where='island '+(world+1)
+    if (trick==='pipes') assert.ok(rides[world].has('pipe'),'no pipe on '+where)
+    if (trick==='cannons') assert.ok(rides[world].has('cannon'),'no catapult on '+where)
   }
 })
 

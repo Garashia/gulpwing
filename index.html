@@ -10,7 +10,7 @@
 <meta property="og:image" content="https://garashia.github.io/gulpwing/assets/skyway.webp">
 <link rel="icon" href="./assets/icon.svg">
 <link rel="preload" href="./assets/skyway.webp" as="image">
-<link rel="stylesheet" href="./style.css?v=6">
+<link rel="stylesheet" href="./style.css?v=7">
 </head>
 <body>
 <svg xmlns="http://www.w3.org/2000/svg" style="display:none">
@@ -94,7 +94,7 @@
      <button id="reelExit">終了</button>
    </div>
  </div>
- <button id="opening" aria-label="オープニングをとばす"><small>GULPWING THE MOVIE</small><b>全12島ノーカット</b><span>録画ではありません。<br>テストボットが、いまこの場で遊びます。</span><em>約12分　2倍速・4倍速もあります</em></button>
+ <button id="opening" aria-label="オープニングをとばす"><small>GULPWING THE MOVIE</small><b>ノーダメージ<br>全メダル走行</b><span>録画ではありません。事前に探した操作を、<br>いまこの場で本物のゲームに入力します。</span><em id="runningTime"></em></button>
 </section>
 <div id="tools">
  <button id="audio" aria-label="サウンド切替"><svg><use href="#speaker"/></svg></button>
@@ -150,6 +150,6 @@
  <article id="error" hidden><h2>CANVAS</h2><p>描画を開始できませんでした。Canvas が利用できるブラウザで開いてください。</p><button class="mainBtn" id="reload">再読み込み</button></article>
 </div>
 </main>
-<script src="./gulpwing.js?v=6" defer></script>
+<script src="./gulpwing.js?v=7" defer></script>
 </body>
 </html>

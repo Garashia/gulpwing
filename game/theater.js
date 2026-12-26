@@ -1,19 +1,24 @@
 // The screen around the movie: the opening, chapter cards, the controls and the
 // end roll. Nothing watched here is ever saved as the player's own.
-import {reel,showcase,LEGS,STEP} from './reel.js'
+import {reel,tricks,LEGS,STEP} from './reel.js'
+import {tapes} from './film.js'
+import {MACRO,unpack} from './tape.js'
 import {courses,clamp} from './levels.js'
 import {chart,landmarks,survey,features,rank} from './atlas.js'
-import {detour} from './pilot.js'
 
 const OPENING=3.4,SPEEDS=[1,2,4]
+const TRICKS={pipes:'パイプでワープ',cannons:'射出台でひとっ飛び'}
 const two=n=>String(n).padStart(2,'0')
 const clockface=s=>Math.floor(s/60)+':'+two(Math.floor(s%60))
 const medalIcons=m=>[0,1,2].map(i=>'<svg class="'+(m?.[i]?'won':'')+'"><use href="#medal"/></svg>').join('')
 
 // stage: what main.js shares — the event handler, the renderer and the screens.
 export function cinema($,{sound,click,events,draw,forget,busy,open,close}){
-  let film,results=[],speed=1,elapsed=0,paused=false,target=null,from=0,hold=0,since=0,idle=0,ended=false,scroll=null,pending=null
+  let film,results=[],hurt=0,speed=1,elapsed=0,paused=false,target=null,from=0,hold=0,since=0,idle=0,ended=false,scroll=null,pending=null
 
+  // Take-offs and landings add a few seconds to every island.
+  const length=tapes.reduce((n,t)=>n+unpack(t).length*MACRO*STEP,0)+3.7*courses.length
+  $('runningTime').textContent='全12島ノーカット 約'+Math.round(length/60)+'分　2倍速・4倍速もあります'
   const strip=$('strip')
   strip.innerHTML=courses.map((c,i)=>'<button aria-label="'+(i+1)+'番目の島 '+c.name+'へ">'+(i+1)+'</button>').join('')
   function mark(leg){
@@ -40,6 +45,7 @@ export function cinema($,{sound,click,events,draw,forget,busy,open,close}){
     return reel((event,value,point,run)=>{
       if(event==='load')since=run.time
       if(event==='clear')results[2*value.world+Number(value.flying)]=value
+      if(event==='hurt')hurt++
       // While skipping ahead, the film runs with the screen and sound off.
       if(target!==null)return
       events(event,value,point,run)
@@ -49,16 +55,11 @@ export function cinema($,{sound,click,events,draw,forget,busy,open,close}){
   }
   // What this leg is about, in one line.
   function preview(run){
-    const c=courses[run.world],pick=showcase[run.world]
     if(run.flying)return run.level.boss?'要塞ロボが待ちうける！':'かべの穴をくぐって要塞を抜けろ'
     const notes=features(run.world).filter(n=>!n.startsWith('近道')).slice(0,3)
-    if(pick){
-      const [kind,i]=pick
-      const trick=kind==='pipes'?'パイプでワープ':kind==='cannons'?'射出台でひとっ飛び':
-        detour(run.level,c.branches[i]).length>1?'鍵を取って扉の先へ':'細い近道を攻める'
-      notes.push('見どころは'+trick)
-    }
-    return notes.join('・')||'まずは基本の道をころがろう'
+    const trick=TRICKS[tricks[2*run.world]]
+    if(trick)notes.push('最速ルートは'+trick)
+    return notes.join('・')||'ノーダメージで駆け抜けろ'
   }
   // A new leg has its card ready. It is shown once the screen is free: after
   // the opening titles and after the report on the last leg.
@@ -78,7 +79,7 @@ export function cinema($,{sound,click,events,draw,forget,busy,open,close}){
   function raise(){hold=0;$('opening').hidden=true}
 
   function start(){
-    results=[];speed=1;elapsed=0;paused=ended=false;target=null;hold=OPENING;scroll=null
+    results=[];hurt=0;speed=1;elapsed=0;paused=ended=false;target=null;hold=OPENING;scroll=null
     $('cinema').hidden=false
     $('opening').hidden=false
     $('seeking').hidden=true
@@ -110,7 +111,7 @@ export function cinema($,{sound,click,events,draw,forget,busy,open,close}){
     leg=clamp(leg,0,LEGS-1)
     hold=0;elapsed=0
     target=leg
-    if(leg<=film.leg)film=make()
+    if(leg<=film.leg){hurt=0;film=make()}
     from=film.leg
     $('opening').hidden=true
     $('chapter').classList.remove('show');pending=null
@@ -171,9 +172,9 @@ export function cinema($,{sound,click,events,draw,forget,busy,open,close}){
         '<em>地上 '+clockface(land?.seconds??0)+'　空路 '+clockface(air?.seconds??0)+'</em></div></li>'
     }).join('')
     $('roll').innerHTML='<p class="tally"><b>全12島クリア！</b>ランク '+rank(run.medals)+'　メダル '+run.medals+' / '+courses.length*6+
-      '<br>タイム '+clockface(run.runTime)+'　SCORE '+String(run.score).padStart(6,'0')+'<br>丸呑み '+run.eaten+'体　アイテム '+run.collected+'個　やりなおし '+run.resets+'回</p>'+
+      '<br>タイム '+clockface(run.runTime)+'　SCORE '+String(run.score).padStart(6,'0')+'<br>被弾 '+hurt+'回　丸呑み '+run.eaten+'体　アイテム '+run.collected+'個</p>'+
       '<ol>'+islands+'</ol>'+
-      '<dl><dt>主演</dt><dd>ビー玉（飛行機と二役）</dd><dt>敵役</dt><dd>島のみなさん　要塞ロボ 3体</dd><dt>操縦</dt><dd>テストボット</dd><dt>撮影</dt><dd>すべてプログラム。録画は1コマもありません</dd></dl>'+
+      '<dl><dt>主演</dt><dd>ビー玉（飛行機と二役）</dd><dt>敵役</dt><dd>島のみなさん　要塞ロボ 3体</dd><dt>操縦</dt><dd>何度も巻き戻して見つけた操作テープ</dd><dt>撮影</dt><dd>すべてプログラム。録画は1コマもありません</dd></dl>'+
       '<p class="thanks">ごらんいただき<br>ありがとうございました！</p>'
     open('finale')
     for(const [i,canvas] of [...$('roll').querySelectorAll('canvas')].entries()){
